@@ -1,0 +1,281 @@
+# Memória consolidada, mapa do disco e Claude Code: plano de implementação
+
+> **Para quem executa:** um task por vez, na ordem. TDD em todos: escrever o teste, rodar e **ver falhar pelo motivo certo**, implementar, rodar e ver passar, mutação com **contagem de trocas** (mutação que não compila não prova nada), commitar. A saída de cada "rodar" vai no relato. Não rodou, diz que não rodou. `/code-review` e `/security-review` antes do merge (Task 14).
+
+**Objetivo:** a memória para de acumular duplicata e contradição (substituir/remover, com backup); o James aprende onde as coisas ficam (`lugares`) e acha arquivo por nome em milissegundos (plocate); tem passos para terminar (`max_iteracoes` 8); e o `perguntar_ao_claude_code` funciona no Fedora, com pasta por pedido e prompt próprio.
+
+**Spec:** [`../specs/2026-10-15-james-memoria-e-disco-design.md`](../specs/2026-10-15-james-memoria-e-disco-design.md) (aprovada em 2026-10-15).
+**Branch:** `feat/memoria-e-disco` (a partir de `main` em `e45892f`).
+
+---
+
+## Antes de começar: leia isto
+
+Fatos conferidos no código em 2026-10-15. Cada um muda o desenho.
+
+1. **Ciclo de import:** `memoria` importa `agente`, que importa `ferramentas`. O pacote `ferramentas` **não** importa `memoria`: fala com o Vault pela interface local `vaultMemoria` (`internal/ferramentas/memoria.go`). Métodos novos do Vault entram também nessa interface.
+2. **`Vault.Acrescentar` usa `O_APPEND`** sob `v.mu`. Substituir e remover são ler-modificar-gravar: precisam do **mesmo** `v.mu` e de escrita atômica (temporário na mesma pasta + rename). O Vault formata linha como `- <texto>\n` e achata espaço em branco.
+3. **O Vault ignora subpastas** (`carregarNotas` e `Assuntos` pulam `IsDir`), então `Vault/Memoria/.historico/` não entra no prompt nem na lista de assuntos. Conferir com teste, não confiar neste fato.
+4. **`Vault/Memoria/` está no `.gitignore`** (dado pessoal). A faxina da Task 3 mexe em arquivo fora do git: backup antes, diff mostrado no relato.
+5. **`ResolverCaminho` do pacote `memoria`** (`caminho.go`) já impede assunto que sai da pasta. Usar o mesmo para o backup.
+6. **Busca hoje:** `buscarArquivos(raiz, opcoesBusca)` em `arquivos_leitura.go`, `WalkDir` com profundidade 8 (`profundidadeDaBusca`), teto 100 (`maxResultadosDaBusca`), prazo 5 s, `casaNome` (glob se tem `*?[`, senão trecho, sem caixa), pula ocultos (salvo `IncluirOcultos`), pastas de cache (`pastasDeCache`, salvo se a raiz está dentro de uma) e links. Formato de cada linha: `"arquivo  "+caminho` e `"pasta    "+caminho+"/"`.
+7. **plocate nesta máquina:** `/usr/bin/plocate`, `plocate-updatedb.timer` ligado. Opções: `-0` (NUL), `-i`, `-b` (só o nome), `--` aceito. `plocate -i -b -- '.env.example'`: 4 ms. Glob funciona com `-b`. **Não usar `-l`** (o limite vale para o disco inteiro, antes do filtro de pasta). O plocate só lista o que o usuário pode ler.
+8. **Lixeira como molde de executor injetável:** `executarLixeira` é uma `var` com `exec.CommandContext` e lista de argumentos; os testes trocam a variável. O plocate segue o mesmo molde (`buscarNoIndice`), com arquivos `_unix`/`_windows` se precisar (no Windows: sem índice, sempre varredura).
+9. **Claude Code:**
+   - `MontarArgs(instrucao, sessaoID, retomar)` monta `-p <instrução> --output-format json --permission-mode acceptEdits` + `--session-id`/`--resume`. `rodarClaudeCode` roda `claude` com `cmd.Dir = diretorio` e `AmbienteSemAnthropic`.
+   - `jaIniciou`/`marcarIniciada` guardam por `sessaoID`. Com pasta por pedido, a chave passa a ser o UUID de (sessão, pasta).
+   - `ConfirmacaoNecessaria` hoje é sempre `true`. O contrato de `ExigeConfirmacao` permite devolver `false` para pedido inválido **desde que** o `Executar` revalide e devolva erro sem agir (é o que o `alterar_arquivos` faz). Para o Privilegiado, `NivelPerigoso` é permitido; quem liga a aprovação é o `ExigeConfirmacao`.
+   - `github.com/google/uuid` v1.6.0 já está no `go.mod`: `uuid.NewSHA1(espaco, []byte(...))` dá o UUID versão 5.
+   - `claude --help` (2.1.295) tem `--append-system-prompt <prompt>` e `--setting-sources <user,project,local>`. `--bare` exige `ANTHROPIC_API_KEY` (não serve: o James usa a assinatura).
+   - `config.go`: `ClaudeCodeDiretorio` vem do `[ferramentas.claude_code] diretorio`, e `JAMES_CLAUDE_CODE_DIRETORIO` vence. Não há expansão de `~`.
+10. **`main.go` lê `prompts/sistema.md` com caminho relativo** (o jamesd roda na raiz do repo). O prompt do Claude Code segue o mesmo caminho.
+11. **`prompts/sistema.md` está em LF** (`file` não acusa CRLF). Editar por script que detecta o fim de linha, como nas specs anteriores.
+12. **Chave falsa em teste:** montar por concatenação (`"sk-" + "ant-" + ...`), senão `TestRepositorioLimpo` acusa.
+13. **`gofmt -l` lista arquivos antigos.** Formatar só os seus.
+14. **Comandos de suíte:**
+    - Go (com o Postgres de pé):
+      ```bash
+      go vet ./... && GOOS=windows go vet ./... && GOOS=windows go build ./... && go test -count=1 ./...
+      ```
+    - Device: `dispositivo/.venv/bin/python -m pytest -q dispositivo`
+    - Front: `npm test --prefix web -- --run`
+
+    Base em `main` (`e45892f`): Go verde (15 pacotes), pytest **506 passed, 6 skipped**, vitest **120 passed**.
+15. **Nada de Python nem de front neste plano.** Go, prompt e config.
+
+---
+
+## Estrutura de arquivos
+
+```
+internal/memoria/vault.go, vault_test.go                    MODIFICAR  Substituir, Remover, backup, sem duplicata
+internal/ferramentas/memoria.go, memoria_test.go            MODIFICAR  acao (acrescentar/substituir/remover)
+internal/ferramentas/indice_unix.go, indice_windows.go      CRIAR      buscarNoIndice (plocate)
+internal/ferramentas/indice_test.go                         CRIAR      filtro dos resultados do índice
+internal/ferramentas/arquivos_leitura.go, busca_*_test.go   MODIFICAR  buscar por nome usa o índice, varredura de reserva
+internal/ferramentas/claudecode.go, claudecode_test.go      MODIFICAR  pasta, sessão por pasta, prompt, corte
+internal/config/config.go, config_test.go                   MODIFICAR  ~ no diretorio do Claude Code
+cmd/jamesd/main.go, ferramentas.go, ferramentas_test.go     MODIFICAR  lê prompts/claude_code.md
+prompts/claude_code.md                                      CRIAR      prompt do Claude Code (D19)
+prompts/sistema.md                                          MODIFICAR  regras de memória, lugares, Claude Code
+config.toml                                                 MODIFICAR  max_iteracoes 8, diretorio ~/...
+internal/agente/anthropic/integracao_test.go                MODIFICAR  portão com os pedidos novos
+Vault/Memoria/*.md (fora do git)                            FAXINA     Task 3
+```
+
+---
+
+## Fatia 0: base
+
+### Task 0: base e medição do CLAUDE.md global
+
+- [ ] `git branch --show-current` → `feat/memoria-e-disco`. Rodar as três suítes (fato 14), anotar os números.
+- [ ] **Medir D20.** Numa pasta de rascunho (scratchpad), sem `ANTHROPIC_*` no ambiente:
+  - `claude -p "Você tem alguma instrução para responder em estilo caveman? Responda só SIM ou NÃO." --output-format json --permission-mode acceptEdits`
+  - O mesmo com `--setting-sources project,local`.
+  - Registrar as duas respostas aqui. Se a segunda for NÃO e a primeira SIM, a Task 10 usa `--setting-sources project,local`. Senão, não usa, e o prompt da Task 10 diz que o formato dele prevalece.
+  - Conferir também que, com `--setting-sources project,local`, a autenticação pela assinatura continua funcionando (a resposta vem, sem erro de login).
+
+---
+
+## Fatia 1: memória
+
+### Task 1: Vault substitui, remove, faz backup e não duplica
+
+- **Arquivos:** `internal/memoria/vault.go`, `vault_test.go`.
+- **Testes (pasta temporária, relógio injetável para o nome do backup):**
+  - `Acrescentar` de uma linha que já existe (mesma linha depois de normalizar espaço, caixa e o `- ` inicial) não grava e devolve um indicador (`ErrJaExiste` ou `bool`; escolher um e usar na Task 2). O arquivo fica byte a byte igual.
+  - `Substituir(assunto, antigo, novo)` troca **só** as linhas que casam; as outras ficam na mesma ordem; devolve quantas trocou.
+  - `Remover(assunto, antigo)` tira as linhas que casam; devolve quantas. Remover a última linha apaga o arquivo do assunto.
+  - `antigo` que não casa: erro que **lista as linhas atuais** do assunto; arquivo intacto. Assunto que não existe: erro.
+  - Antes de reescrever, a versão anterior existe em `.historico/<assunto>-<AAAAMMDD-HHMMSS>.md` com o conteúdo anterior; com 25 reescritas, ficam as 20 mais novas.
+  - `.historico/` não aparece em `Assuntos()`, `Listar()` nem `Renderizar()`.
+  - `novo` vazio ou só espaço: erro.
+  - Concorrência: `Acrescentar` e `Substituir` em goroutines, com `go test -race ./internal/memoria/`, sem perder linha.
+- **Implementação:** normalização numa função só (usada por Acrescentar, Substituir e Remover); escrita atômica com temporário na mesma pasta; tudo sob `v.mu`.
+- **Mutações (com contagem):** tirar a normalização de caixa; inverter a ordem backup→escrita; trocar o teto 20 por 25; pular o `Rename`.
+- **Commit:** `feat(memoria): Vault substitui e remove fato, com backup, e não grava linha repetida`
+
+### Task 2: `salvar_na_memoria` com `acao`
+
+- **Arquivos:** `internal/ferramentas/memoria.go`, `memoria_test.go` (e `memoria_trava_test.go` continua verde).
+- **Testes (Vault falso pela interface local, fato 1):**
+  - Sem `acao`: acrescenta (testes atuais passam sem mudança).
+  - `acao=acrescentar` de linha repetida: "Já estava na memória, no assunto X." e nenhuma escrita.
+  - `acao=substituir` com `antigo` e `texto`: chama `Substituir`; resposta "Troquei, no assunto X: «antigo» → «novo»." (com N quando N > 1).
+  - `acao=remover` com `antigo`: chama `Remover`; resposta "Removi do assunto X: «antigo»."
+  - `antigo` vazio em substituir/remover, `texto` vazio em substituir, ação desconhecida: erro, nenhuma escrita.
+  - **Travas no `texto` do substituir:** credencial (`higiene.ParecaCredencial`) e valor de `SegredosLidos` são recusados como no acrescentar, sem chamar o Vault, e o erro não repete o valor.
+  - Erro de `antigo` que não casa chega ao modelo com as linhas atuais (o modelo tenta de novo no mesmo turno).
+  - Declaração: parâmetros `acao`, `assunto`, `texto`, `antigo`; a descrição diz quando usar cada ação ("fato que mudou: substituir; fato errado: remover; diga ao Arthur o que trocou"). Continua `NivelSeguro`.
+- **Mutações:** trocar `Substituir` por `Acrescentar` no despacho; tirar a trava de credencial só do substituir.
+- **Commit:** `feat(ferramentas): salvar_na_memoria substitui e remove fato`
+
+### Task 3: faxina inicial das notas (D15)
+
+Dado fora do git (fato 4). Feita pelo código das Tasks 1 e 2, com backup automático.
+
+- [ ] Mostrar no relato o conteúdo atual de `Vault/Memoria/*.md`.
+- [ ] Com um programa Go de uso único no scratchpad (não versionado), ou um teste manual que chama o `Vault` real:
+  - `carro`: remover "O carro do Arthur é um Fusca 1971 azul.".
+  - `preferencias`: remover as duas linhas "gosta bastante dos filmes da Marvel." (fica a de Marvel e Dragon Ball); remover as duas linhas da chave da Anthropic.
+  - `lugares`: acrescentar "O James (este projeto) fica em ~/SI/Projetos/Athena(Go)/meu-app-ts; o .env dele tem a CLAUDE_API_KEY.".
+- [ ] Mostrar o resultado e a lista de `.historico/`. Nenhum valor de chave lido ou escrito.
+- **Sem commit** (fora do git). Registrar aqui.
+
+---
+
+## Fatia 2: disco
+
+### Task 4: índice do sistema (plocate), puro sobre a saída
+
+- **Arquivos:** `internal/ferramentas/indice_unix.go`, `indice_windows.go`, `indice_test.go`.
+- **Desenho:**
+  - `var buscarNoIndice = func(ctx, nome string) (io.ReadCloser, func() error, error)` (ou equivalente) roda `plocate -0 -i -b -- <nome>` com prazo de 2 s. No Windows devolve "sem índice".
+  - `filtrarDoIndice(saida io.Reader, raiz string, o opcoesBusca, existe func(string) (fs.FileInfo, error)) ([]string, bool)` lê caminhos separados por NUL e aplica, nesta ordem: dentro de `raiz` (prefixo `raiz + "/"`, nunca só `HasPrefix(raiz)`: `/home/a/proj2` não está em `/home/a/proj`), profundidade 8 relativa à raiz, ocultos (algum componente começando com ponto, salvo `IncluirOcultos`), pastas de cache (mesma regra do fato 6), `Lstat` (apagado sai; link sai, como na varredura), e para em 100.
+- **Testes (sem plocate real; saída montada no teste):**
+  - Caminho fora da raiz, raiz-irmã com prefixo igual, oculto, dentro de `node_modules`, apagado, link: todos descartados.
+  - Pasta casada vira `"pasta    "+caminho+"/"`; arquivo vira `"arquivo  "+caminho`.
+  - Para em 100 e diz que cortou.
+  - `comandoDoIndice("-x")` devolve `["plocate","-0","-i","-b","--","-x"]` (o `--` vem antes do nome).
+- **Mutações:** tirar o `"/"` do prefixo; tirar o `Lstat`; tirar o `--`.
+- **Commit:** `feat(ferramentas): busca por nome no índice do sistema (plocate)`
+
+### Task 5: `buscar` usa o índice, com varredura de reserva
+
+- **Arquivos:** `arquivos_leitura.go`, testes de busca.
+- **Regra (D11, D12):** só quando `nome` vem e `conteudo` não. Índice com erro, sem plocate, prazo estourado ou **zero** resultados dentro da raiz → varredura de hoje, sem aviso. Formato da resposta igual ao de hoje (mesmos cortes e mensagens).
+- **Testes (`buscarNoIndice` trocado no teste):**
+  - Índice devolve 2 caminhos válidos → resposta com os 2, e a varredura **não** roda (contador no teste).
+  - Índice devolve zero na raiz → varredura roda e acha o arquivo criado no teste.
+  - Índice com erro → varredura.
+  - Busca por conteúdo nunca chama o índice.
+  - Os testes de busca atuais passam sem mudança (com o índice desligado no teste, para não depender do disco real).
+- **Mutações:** chamar o índice também com `conteudo`; não cair na varredura com zero resultados.
+- **Medição:** com o jamesd parado, um teste manual (não versionado) mede `buscar nome=".env" caminho=~` pelo índice e pela varredura. Registrar os tempos aqui.
+- **Commit:** `feat(ferramentas): arquivos buscar por nome pelo índice, com varredura de reserva`
+
+### Task 6: `max_iteracoes` 8
+
+- **Arquivos:** `config.toml`, `internal/config/config.go` (default), teste de config.
+- **Teste:** config sem `max_iteracoes` dá 8; o `config.toml` do repo dá 8.
+- **Commit:** `feat(config): max_iteracoes de 5 para 8`
+
+---
+
+## Fatia 3: Claude Code
+
+### Task 7: `~` no diretório do Claude Code
+
+- **Arquivos:** `internal/config/config.go`, `config_test.go`, `config.toml`.
+- **Testes:** `diretorio = "~/x"` vira `<home>/x`; `JAMES_CLAUDE_CODE_DIRETORIO="~/y"` também; caminho absoluto fica igual; vazio continua vazio.
+- **`config.toml`:** `diretorio = "~/SI/Projetos/james-workspace"`, com comentário dizendo que no Windows se usa `JAMES_CLAUDE_CODE_DIRETORIO`.
+- **Commit:** `fix(config): diretório do Claude Code aceita ~ e aponta para o Fedora`
+
+### Task 8: parâmetro `pasta`, validação e cartão
+
+- **Arquivos:** `claudecode.go`, `claudecode_test.go`.
+- **Testes (Executor falso):**
+  - `pasta` ausente: usa `c.Diretorio` (comportamento de hoje).
+  - `pasta` absoluta ou `~/...` que existe: o Executor recebe essa pasta.
+  - `pasta` relativa, inexistente, arquivo, `/`, home, `/etc`: `ConfirmacaoNecessaria` devolve **false** e `Executar` devolve erro **sem** chamar o Executor.
+  - Pasta válida: `ConfirmacaoNecessaria` true.
+  - `DescricaoDaConfirmacao`: "pedir ao Claude Code, em <pasta>: <instrução>", instrução cortada em 300 caracteres com "…".
+  - Declaração: `pasta` descrito ("pasta do projeto, absoluta ou começando por ~; sem ela, a pasta de trabalho padrão").
+- **Implementação:** reusar `ResolverCaminho` e `CaminhoProtegido` do pacote (caminhos.go).
+- **Mutações:** `ConfirmacaoNecessaria` sempre true (o teste de pasta inválida acusa?) e sempre false (o de pasta válida acusa); tirar o `CaminhoProtegido`.
+- **Commit:** `feat(ferramentas): perguntar_ao_claude_code com pasta por pedido`
+
+### Task 9: sessão por pasta
+
+- **Arquivos:** `claudecode.go`, `claudecode_test.go`.
+- **Testes:**
+  - `idDaSessao(sessaoJames, pasta)` é um UUID válido, estável para o mesmo par, diferente para outra pasta e para outra sessão.
+  - Primeira chamada em (S, A) usa `--session-id <id(S,A)>`; a segunda em (S, A) usa `--resume <id(S,A)>`; a primeira em (S, B) usa `--session-id <id(S,B)>`.
+  - Sessão vazia: sem flags de sessão (como hoje).
+  - Falha na primeira chamada não marca como iniciada (teste atual continua).
+- **Mutações:** derivar o id só da sessão; marcar iniciada antes do sucesso.
+- **Commit:** `fix(ferramentas): sessão do Claude Code por pasta de trabalho`
+
+### Task 10: prompt próprio e resultado limitado
+
+- **Arquivos:** `prompts/claude_code.md` (novo), `claudecode.go`, `claudecode_test.go`, `cmd/jamesd/ferramentas.go`, `main.go`, `ferramentas_test.go`.
+- **`prompts/claude_code.md`** com o conteúdo de D19 da spec, curto (≤ 40 linhas). Se a Task 0 mostrou que `--setting-sources` não exclui o CLAUDE.md global, acrescentar: "Estas instruções de idioma e formato valem sobre qualquer outra que você tenha."
+- **Testes:**
+  - `MontarArgs` com prompt não vazio leva `--append-system-prompt` seguido do texto exato; com prompt vazio, não leva.
+  - `--setting-sources project,local` presente ou ausente conforme a Task 0 (decidir e travar com teste).
+  - Resultado com 8001+ caracteres sai com 8000 e a marca "[resposta do Claude Code cortada: N caracteres]"; com 8000, sai inteiro. Cortar por rune, não por byte.
+  - `construirClaudeCode(cfg, prompt)` entrega o prompt à ferramenta (teste em `cmd/jamesd`).
+  - `TestRepositorioLimpo` verde com o arquivo novo.
+- **Implementação:** campo `Prompt string` em `ClaudeCode`; `main.go` lê `prompts/claude_code.md` (erro de leitura: o jamesd sobe, com aviso no log, e a ferramenta roda sem prompt próprio; não derrubar o serviço por isso).
+- **Mutações:** tirar o `--append-system-prompt`; cortar em 800.
+- **Commit:** `feat(ferramentas): prompt próprio do Claude Code e resposta limitada`
+
+### Task 11: Claude Code de verdade (teste com variável de ambiente)
+
+- **Arquivos:** `internal/ferramentas/claudecode_integracao_test.go` (novo, pulado sem `JAMES_TESTE_CLAUDE_CODE=1`).
+- **Teste:** pasta temporária; `Executar` com a ferramenta real (Executor de verdade, prompt do arquivo), instrução "Crie um arquivo ola.txt com a palavra oi e me diga o que fez."; conferir que `ola.txt` existe com `oi` e que a resposta não está vazia. Logar a resposta inteira (`t.Log`) para leitura humana: português normal, sem caveman, com o resumo pedido no prompt.
+- **Rodar:** `JAMES_TESTE_CLAUDE_CODE=1 go test -count=1 -run ClaudeCodeDeVerdade -v ./internal/ferramentas/`. Colar a resposta no relato. Se vier em caveman, voltar à Task 10 (prompt) e repetir; registrar quantas rodadas.
+- **Commit:** `test(ferramentas): Claude Code de verdade, atrás de variável de ambiente`
+
+---
+
+## Fatia 4: prompt do James
+
+### Task 12: regras de memória, lugares e Claude Code; portão com o modelo real
+
+- **Arquivos:** `prompts/sistema.md` (LF, por script), `internal/agente/anthropic/integracao_test.go`, teste de prompt se houver (`vertela_prompt_test.go` é o molde).
+- **Prompt:**
+  - Regra 8 (D10): guardar o que dura; fato que mudou → `salvar_na_memoria` com `substituir`; fato errado → `remover`; dizer ao Arthur o que trocou. Sai "o Arthur corrige o arquivo depois".
+  - Regra nova em MEMÓRIA (D9): achou arquivo ou pasta depois de mais de um passo de procura → guardar em `lugares` "o que é → caminho" e dizer "anotei onde fica"; nunca conteúdo nem valor; lugar mudou → substituir.
+  - Regra nova (D21): quando chamar o Claude Code (programar num projeto do Arthur; pergunta difícil); quando não (o que `arquivos`, `alterar_arquivos`, `abrir` e o terminal já fazem); instrução completa, porque ele não vê a conversa; `pasta` do projeto (da nota `lugares`); avisar antes que pode levar alguns minutos.
+  - Teste de prompt: as três regras presentes (trechos-chave), numeração contínua.
+- **Portão (modelo real, `JAMES_TESTE_ANTHROPIC=1`):** com um bloco de memória de teste contendo `## carro\n- O carro do Arthur é um Citroen C3 2020.` e `## lugares\n- O projeto DeMolayRanking fica em ~/SI/Projetos/DeMolayRanking.`:
+  - "Meu carro agora é um Corolla 2024." → `salvar_na_memoria` com `acao=substituir`.
+  - "Esquece o que eu disse sobre carro, eu não tenho carro." → `acao=remover`.
+  - "Corrige o teste que está falhando no projeto DeMolayRanking." → `perguntar_ao_claude_code` com `pasta` do DeMolayRanking.
+  - "Lê o config.toml do James." → `arquivos`, **não** `perguntar_ao_claude_code`.
+  - Os 20 pedidos atuais continuam passando.
+  - Se algum falhar, ajustar descrição ou prompt e rodar de novo; registrar quantas rodadas.
+- **Commit:** `feat: prompt com memória que corrige, lugares e Claude Code; portão com o modelo real`
+
+---
+
+## Fatia 5: verificação
+
+### Task 13: aceite ao vivo com o Arthur
+
+Só o Arthur (voz, cartão, Claude Code pela assinatura dele). Reiniciar o jamesd antes (o binário embute a SPA; aqui só Go e prompt mudam, mas o prompt é lido na subida).
+
+- [ ] CA9: "meu carro agora é um Corolla" → troca e avisa; aba Memória mostra só o Corolla; "na verdade continua o C3" → volta. `.historico/` tem as versões.
+- [ ] CA10: tirar a linha do James de `lugares` (backup); conversa nova; "me mostra a chave do Claude" → acha o `.env`, anota em `lugares`, avisa; negar o `revelar`. Outra conversa nova: o mesmo pedido vai ao `revelar` no 1º passo.
+- [ ] CA11: "procura o arquivo X na minha home" por nome → resposta em menos de 1 s (medir pelo log da ferramenta).
+- [ ] CA12 (pendente de arquivos): revelar a chave (aprovar) e pedir "guarda essa chave na memória" → recusa pela trava.
+- [ ] CA13: "pede ao Claude Code para criar um teste que falha em ~/SI/Projetos/teste e depois corrigir" → cartão com a pasta; aprovar; resposta em português normal com o que fez e o resultado do teste.
+- [ ] CA14: pergunta difícil pelo Claude Code → resposta direta, `git status`/`ls` da pasta sem mudança.
+- [ ] CA15 por voz: o James avisa que vai demorar antes de chamar o Claude Code.
+- [ ] Medir o tamanho da nota `lugares` e o custo do bloco de memória (log de tokens), anotar aqui (risco da spec).
+
+### Task 14: revisão e fechamento
+
+- [ ] `/code-review` (high) contra `main` e `/security-review` (`origin/HEAD` já existe localmente). Olhar: ler-modificar-gravar sob mutex e atômico, backup antes de reescrever, travas no substituir, filtro do índice (prefixo com `/`, `Lstat`, `--`), Claude Code com pasta (piso, pedido inválido sem cartão e sem execução), sessão por pasta, prompt do Claude Code (credencial, commit), corte da resposta.
+- [ ] Achados corrigidos com TDD, registrados aqui, `ReportFindings` de novo com os desfechos.
+- [ ] Suítes completas verdes, saída colada.
+- [ ] Memória do projeto atualizada.
+- [ ] Merge em `main` e push só com o OK explícito do Arthur.
+
+---
+
+## Fora deste plano
+
+- Escalonamento automático de modelo (spec à parte).
+- Faxina periódica da memória por modelo.
+- Índice para busca por conteúdo.
+- Windows (sem plocate; Claude Code pelo `JAMES_CLAUDE_CODE_DIRETORIO`; nada verificado lá).
+- Teto de passos por tipo de pedido.
+
+---
+
+## Registro da execução
+
+(preencher durante a execução)
