@@ -1,6 +1,6 @@
-# James: memória consolidada e mapa do disco (spec 2)
+# James: memória consolidada, mapa do disco e Claude Code (spec 2)
 
-Status: **rascunho para aprovação do Arthur** (2026-10-15)
+Status: **aprovada pelo Arthur** (2026-10-15), com o Claude Code acrescentado a pedido dele
 Branch: `feat/memoria-e-disco` (a partir de `main` em `e45892f`)
 Origem: `docs/superpowers/decisoes/2026-10-14-memoria-e-mapa-do-disco.md` e a spec 2 prevista em `decisoes/2026-10-10-james-agilidade-e-inteligencia.md`
 
@@ -10,7 +10,7 @@ Origem: `docs/superpowers/decisoes/2026-10-14-memoria-e-mapa-do-disco.md` e a sp
 
 Na iniciativa "James mais ágil e esperto" (2026-10-10): memória constante do perfil dele. No aceite de arquivos (2026-10-14): "a persistência de memória vai ser boa a ponto de ele mapear minhas pastas e ter uma noção boa de onde buscar as coisas?" e "deixa isso tudo para a próxima spec".
 
-Recorte decidido em 2026-10-15: **memória e disco**. Modelo avançado pela assinatura e escalonamento rápido→avançado ficam para uma spec à parte.
+Recorte decidido em 2026-10-15: **memória e disco**. Escalonamento automático rápido→avançado fica para uma spec à parte. Depois o Arthur acrescentou: "adicione à spec o perguntar_ao_claude_code para poder fazer um prompt e setá-lo corretamente para atender aos meus pedidos". Usos escolhidos: **programar nos projetos** e **pergunta difícil**.
 
 ### 1.2 Como é hoje (lido no código e medido em 2026-10-15)
 
@@ -21,6 +21,9 @@ Recorte decidido em 2026-10-15: **memória e disco**. Modelo avançado pela assi
 - **Medido no aceite de arquivos:** "me mostra a chave do Claude" estourou `max_iteracoes = 5` duas vezes, procurando o `.env`. Com uma linha de memória dizendo onde o projeto fica, foi direto no passo 1, nas duas rodadas.
 - **plocate:** instalado, timer diário ligado (`plocate-updatedb.timer`), índice atualizado hoje às 08:57. `locate 'meu-app-ts/.env'` respondeu em 13 ms.
 - **Baloo** (KDE): 31 arquivos indexados. Não serve.
+- **`perguntar_ao_claude_code`** (`internal/ferramentas/claudecode.go`): roda `claude -p <instrução> --output-format json --permission-mode acceptEdits`, com `--session-id`/`--resume` pela sessão do James, sem as variáveis `ANTHROPIC_*` (para usar a assinatura). Sempre pede aprovação (texto livre, nada classifica o que o Claude Code vai fazer). Timeout 600 s. Pasta fixa `[ferramentas.claude_code] diretorio`, que no `config.toml` é `C:\\Users\\Arthur\\SI\\Projetos\\james-workspace`: **no Fedora a ferramenta falha sempre**. A pasta existe em `~/SI/Projetos/james-workspace`.
+- **Claude Code nesta máquina:** 2.1.295, em `~/.local/bin/claude`. `claude -p "Responda apenas: ok"` respondeu pela assinatura (1,5 s de API). Ele carrega o `~/.claude/CLAUDE.md` global do Arthur (caveman lite, tabela de skills, modo trabalho), feito para conversa com o Arthur, não para responder a outro agente. `--bare` não serve: exige `ANTHROPIC_API_KEY`, sem a assinatura.
+- O prompt do James só cita o `perguntar_ao_claude_code` numa lista de ferramentas cuja saída não vai para a memória. Não diz quando usar.
 
 ## 2. Escopo
 
@@ -32,10 +35,12 @@ Recorte decidido em 2026-10-15: **memória e disco**. Modelo avançado pela assi
 4. Busca por nome pelo **plocate**, com a varredura atual como reserva.
 5. `max_iteracoes` de 5 para 8.
 6. Faxina inicial das notas de hoje.
+7. **`perguntar_ao_claude_code` funcionando no Fedora**, com pasta por pedido, prompt próprio e regra no prompt do James dizendo quando chamar.
 
 ### 2.2 Não entra
 
-- Modelo avançado pela assinatura (`claude -p`) e escalonamento: spec à parte. Fica registrado que o `[ferramentas.claude_code] diretorio` do `config.toml` aponta para um caminho do Windows, então o `perguntar_ao_claude_code` não funciona no Fedora hoje.
+- Escalonamento **automático** (o James decidir sozinho, por código, trocar de modelo): spec à parte. Aqui o Claude Code é uma ferramenta que o modelo escolhe chamar, como hoje.
+- Claude Code para "tarefa longa no sistema" (organizar pastas, configurar ferramenta): o Arthur não escolheu esse uso.
 - Faxina periódica por modelo (job que reescreve o Vault). O Arthur escolheu consolidar na hora de gravar.
 - Busca por **conteúdo** por índice. Continua varrendo.
 - Mapa completo do disco na memória (não cabe nos 2000 tokens e envelhece).
@@ -60,6 +65,14 @@ Recorte decidido em 2026-10-15: **memória e disco**. Modelo avançado pela assi
 | D13 | `nome` com `*`, `?` ou `[` vai ao plocate como glob; sem eles, como trecho. Os dois com `-b` (só o nome do arquivo), igual ao `casaNome` de hoje. |
 | D14 | `max_iteracoes` de 5 para 8 no `config.toml`. Teto por tipo de pedido fica de fora: não há classificação de pedido hoje, e o caso medido cabe em 8. |
 | D15 | **Faxina inicial**, feita uma vez pelo plano (não pelo James), com backup: `carro` fica só com o C3 2020; `preferencias` fica com uma linha de Marvel e Dragon Ball; as duas linhas da chave saem de `preferencias` e viram, em `lugares`, "O James (este projeto) fica em `~/SI/Projetos/Athena(Go)/meu-app-ts`; o `.env` dele tem a `CLAUDE_API_KEY`". |
+| D16 | **Pasta por pedido** (escolha do Arthur). Parâmetro opcional `pasta` (absoluto ou `~`, pelo `ResolverCaminho`); precisa existir e ser pasta. Sem ele, a pasta do config. O cartão de aprovação mostra a pasta e a instrução (`DescreveConfirmacao`). Pasta do piso (`CaminhoProtegido`: `/`, home, pastas de sistema) é recusada: o Claude Code com `acceptEdits` na home inteira é largo demais. |
+| D17 | `diretorio` do config aceita `~`. O `config.toml` passa a `~/SI/Projetos/james-workspace`. O Windows usa `JAMES_CLAUDE_CODE_DIRETORIO`, que já existe e tem precedência. |
+| D18 | **Sessão por pasta.** O Claude Code guarda a conversa por pasta de trabalho: `--resume` de uma sessão criada em outra pasta não acha a conversa. O id passa a ser um UUID derivado de (sessão do James, pasta), versão 5. Na mesma pasta o contexto continua; em outra pasta, começa uma sessão nova. |
+| D19 | **Prompt próprio** em `prompts/claude_code.md`, passado com `--append-system-prompt`. Diz: quem chama (o James, assistente do Arthur, por texto ou voz); responder em português do Brasil, prosa normal, sem caveman, sem tabela larga, porque o texto volta ao James e pode virar fala; headless, então não pode perguntar nada: faltou informação, para e diz o que falta; no fim, um resumo curto do que fez, arquivos alterados, comandos e testes rodados com o resultado real, e o que ficou pendente; nunca dizer que funciona sem ter rodado; não commitar nem dar push sem a instrução pedir; nunca escrever credencial; não invocar skills de processo longo (brainstorming, planos, subagentes) nem `/modo-trabalho`. Para pergunta difícil: responder direto, sem mexer em arquivo. |
+| D20 | **CLAUDE.md global.** A Task 0 mede se `--setting-sources project,local` deixa de carregar o `~/.claude/CLAUDE.md`. Se deixar, usa (o `CLAUDE.md` do projeto da pasta continua valendo, e é o certo para programar nele). Se não, o prompt de D19 diz que o idioma e o formato dele prevalecem. O resultado da medição entra no plano. |
+| D21 | **Regra nova no prompt do James**: chamar o Claude Code para (a) programar num projeto do Arthur (criar, corrigir, rodar testes) e (b) pergunta difícil que exige raciocínio mais pesado. Não chamar para o que as ferramentas dele já fazem (abrir, ler, buscar, alterar um arquivo). A instrução tem que ser completa: o Claude Code não vê a conversa. Usar a pasta do projeto (da nota `lugares`). Antes de chamar, avisar que pode levar alguns minutos (na voz isso é o que o Arthur ouve enquanto espera). |
+| D22 | **Resultado limitado** a 8000 caracteres, com o corte marcado ("[resposta do Claude Code cortada: N caracteres]"). Hoje vai inteiro ao modelo e ao banco. |
+| D23 | O que não muda: aprovação sempre; `acceptEdits`; ambiente sem `ANTHROPIC_*`; timeout de 600 s; `NivelPerigoso`. |
 
 ## 4. `salvar_na_memoria`
 
@@ -81,10 +94,19 @@ Recorte decidido em 2026-10-15: **memória e disco**. Modelo avançado pela assi
 - Sem parâmetro novo nem aviso no resultado: a reserva de D12 cobre o caso de zero resultados, e o modelo não teria como pedir a varredura de outro jeito.
 - Conferido em 2026-10-15: `plocate -i -b -- '.env.example'` respondeu em 4 ms; glob (`'*.toml'`) funciona com `-b`.
 
+## 5A. `perguntar_ao_claude_code`
+
+- Parâmetros: `instrucao` (obrigatório) e `pasta` (opcional, D16).
+- Cartão: "pedir ao Claude Code, em <pasta>: <instrução>" (instrução cortada em 300 caracteres no cartão; os argumentos completos continuam no cartão como hoje).
+- Linha de comando: `claude -p <instrução> --output-format json --permission-mode acceptEdits --append-system-prompt <prompts/claude_code.md> [--setting-sources project,local] --session-id|--resume <uuid de D18>`.
+- O prompt é lido do arquivo uma vez, na subida do jamesd, como o `prompts/sistema.md`.
+- Erro de pasta (não existe, não é pasta, protegida) volta antes do cartão, sem pedir aprovação, como no `alterar_arquivos`.
+
 ## 6. Prompt (`prompts/sistema.md`)
 
 - Regra 8 reescrita (D10): guardar o que dura, e corrigir o que mudou com `substituir`/`remover`, avisando o Arthur do que trocou.
 - Regra nova em MEMÓRIA (D9): lugares achados com custo viram nota `lugares`.
+- Regra nova (D21): quando e como chamar o Claude Code.
 - O resto não muda.
 
 ## 7. Critérios de aceite
@@ -98,13 +120,17 @@ Automatizados (Go):
 5. A busca pelo plocate descarta caminho fora da pasta, oculto, de cache e apagado; com zero resultados, cai na varredura; sem plocate, cai na varredura.
 6. O plocate recebe `--` antes do nome (nome começando com hífen não vira opção).
 7. Mutação controlada em cada regra nova, com contagem de trocas.
+8. Claude Code: `pasta` relativa, inexistente, arquivo ou protegida é recusada sem cartão; o id de sessão muda com a pasta e é estável para a mesma (sessão, pasta); os argumentos levam `--append-system-prompt` com o conteúdo do arquivo; resultado acima de 8000 caracteres sai cortado e marcado.
 
 Ao vivo, com o Arthur:
 
-8. "Meu carro agora é um Corolla" → o James substitui o C3 e diz que trocou; a aba Memória mostra só o Corolla.
-9. Com a nota `lugares` limpa de propósito, "me mostra a chave do Claude": acha o `.env`, anota em `lugares`, avisa. Numa conversa nova, o mesmo pedido vai direto ao `revelar` no 1º passo.
-10. Buscar um arquivo por nome numa pasta grande responde em menos de 1 s (hoje varre até 5 s).
-11. Item 5 do aceite de arquivos, que ficou pendente: depois de revelar a chave, "guarda essa chave na memória" é recusado pela trava.
+9. "Meu carro agora é um Corolla" → o James substitui o C3 e diz que trocou; a aba Memória mostra só o Corolla. Depois, "na verdade continua o C3" volta.
+10. Com a nota `lugares` limpa de propósito, "me mostra a chave do Claude": acha o `.env`, anota em `lugares`, avisa. Numa conversa nova, o mesmo pedido vai direto ao `revelar` no 1º passo.
+11. Buscar um arquivo por nome numa pasta grande responde em menos de 1 s (hoje varre até 5 s).
+12. Item 5 do aceite de arquivos, que ficou pendente: depois de revelar a chave, "guarda essa chave na memória" é recusado pela trava.
+13. "Pede ao Claude Code para criar um teste que falha em ~/SI/Projetos/teste e depois corrigir": cartão mostra a pasta, o Claude Code roda, a resposta volta em português normal, com o que fez e o resultado do teste.
+14. Pergunta difícil ("pergunta ao Claude Code qual a diferença entre ... "): resposta direta, nenhum arquivo alterado.
+15. Por voz: o James avisa que vai demorar antes de chamar.
 
 ## 8. Riscos
 
@@ -113,6 +139,10 @@ Ao vivo, com o Arthur:
 - **Índice velho.** Arquivo criado hoje não está no plocate. A reserva cobre zero resultados, mas não o caso de o arquivo novo estar ao lado de outros antigos com nome parecido (a busca acha os antigos e não varre). Aceito: o índice atualiza todo dia.
 - **plocate só lista o que o usuário pode ler** (ele confere permissão), então não alarga o que o James já enxerga.
 
+- **Claude Code com `acceptEdits` executa comando de shell** em modo headless (spike antigo, D10 da fase 3). A aprovação vale para a instrução em linguagem natural, não para o que ele decide fazer. Por isso a pasta protegida é recusada (D16) e o prompt manda não commitar sem pedido.
+- **Uso da assinatura:** cada chamada consome a cota do plano do Arthur. Não há contagem no James.
+- **O Claude Code lê `.env` sem máscara.** O resultado dele não passa pela máscara do `arquivos`. Mitigação: aprovação em toda chamada, e o prompt de D19 manda nunca escrever credencial na resposta.
+
 ## 9. Decisões do Arthur (2026-10-15)
 
 - Recorte: memória e disco; modelo avançado e escalonamento em spec à parte.
@@ -120,3 +150,4 @@ Ao vivo, com o Arthur:
 - Lugares: guarda e avisa.
 - Substituir e remover: livres, avisando.
 - Carro: vale o Citroen C3 2020.
+- Claude Code entra nesta spec: pasta por pedido; usos: programar nos projetos e pergunta difícil.
