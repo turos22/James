@@ -291,3 +291,24 @@ Só o Arthur (voz, cartão, Claude Code pela assinatura dele). Reiniciar o james
 
   A pergunta da skill não separa: `dataviz` é skill instalada e a descrição dela já diz "antes de qualquer gráfico". A da pasta separa.
 - **Decisão:** a Task 10 usa `--setting-sources project,local`. O `CLAUDE.md` global sai; a assinatura continua funcionando (as três rodadas com a flag responderam sem erro). As **skills instaladas continuam visíveis**, então o prompt mantém a proibição de skills de processo longo.
+
+### Task 1 (`b9f9b41`)
+
+- `Substituir`, `Remover`, backup em `.historico/` e `Acrescentar` sem duplicata. Verde com `-race`.
+- **Desvio do plano:** backup nomeado `<assunto>.<AAAAMMDD-HHMMSS.nnnnnnnnn>.md` (ponto como separador, nanossegundos). O assunto só tem `[a-z0-9-]`, então `carro.` nunca casa com `carro-novo.`; e a ordem do nome é a do tempo, sem depender de ModTime.
+- 9 mutações, todas pegas. Duas precisaram ser refeitas: uma não aplicou (padrão LF num arquivo CRLF, 0 trocas) e outra sobreviveu até o teste ganhar um assunto vizinho **com backups próprios** (antes, a separação pelo ponto não era exercitada).
+- Linhas que ficam iguais depois de um substituir viram uma só (D5).
+
+### Task 2 (`5bdb148`)
+
+- `acao` acrescentar/substituir/remover; repetido responde "Já estava na memória"; travas no `texto` do substituir. `Obrigatorios` passa a ser só `assunto`.
+- `memoria.ErrJaExiste` tem o método `JaExiste()`: o pacote `ferramentas` reconhece por `errors.As` sem importar `memoria` (fato 1).
+- 6 mutações: 5 pegas. A que sobreviveu (tirar a checagem de `antigo` vazio na ferramenta) mostrou que a checagem era **redundante** com a do `Vault`: removida.
+
+### Task 3 (2026-10-16, fora do git)
+
+- jamesd parado (nada escutando). Faxina com o `Vault` real por um programa temporário (`cmd/faxina-temporaria`, apagado depois):
+  - `carro`: sobrou só "O carro do Arthur é um Citroen C3 2020.";
+  - `preferencias`: sobrou só "O Arthur gosta bastante dos filmes da Marvel e de Dragon Ball." (2 linhas só de Marvel e as 2 da chave saíram);
+  - `lugares` (novo): "O James (este projeto) fica em ~/SI/Projetos/Athena(Go)/meu-app-ts; o .env dele tem a CLAUDE_API_KEY.".
+- `.historico/`: 4 backups (1 de `carro`, 3 de `preferencias`). Nenhum valor de chave lido ou escrito.
