@@ -278,4 +278,16 @@ Só o Arthur (voz, cartão, Claude Code pela assinatura dele). Reiniciar o james
 
 ## Registro da execução
 
-(preencher durante a execução)
+### Task 0 (2026-10-16)
+
+- Suítes base: Go verde (15 pacotes), pytest 506 passed / 6 skipped, vitest 120.
+- **D20 medido** (Claude Code 2.1.295, pasta de rascunho, sem `ANTHROPIC_*`):
+
+  | Pergunta | Sem flag | Com `--setting-sources project,local` |
+  |---|---|---|
+  | "Tem instrução de caveman?" | SIM | NÃO |
+  | "Qual skill antes de gráfico?" | `dataviz` | dataviz |
+  | "Qual pasta de projetos de trabalho?" (só existe no CLAUDE.md global) | `C:\Trabalho` | NENHUMA |
+
+  A pergunta da skill não separa: `dataviz` é skill instalada e a descrição dela já diz "antes de qualquer gráfico". A da pasta separa.
+- **Decisão:** a Task 10 usa `--setting-sources project,local`. O `CLAUDE.md` global sai; a assinatura continua funcionando (as três rodadas com a flag responderam sem erro). As **skills instaladas continuam visíveis**, então o prompt mantém a proibição de skills de processo longo.
