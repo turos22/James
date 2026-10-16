@@ -71,7 +71,7 @@ func TestConstruirClaudeCodeAplicaConfig(t *testing.T) {
 		ClaudeCodeTimeoutSegundos: 120,
 	}
 
-	c := construirClaudeCode(cfg)
+	c := construirClaudeCode(cfg, "")
 
 	if c == nil {
 		t.Fatal("construirClaudeCode devolveu nil")
@@ -230,5 +230,26 @@ func TestPromptAvisaQueNaoHaFerramentaDeArquivoQuandoNaoSuportado(t *testing.T) 
 
 	if comSuporte := ajustarPromptParaPlataforma(base, true); comSuporte != base {
 		t.Errorf("com suporte o prompt deveria ficar igual, veio %q", comSuporte)
+	}
+}
+
+// Spec 2026-10-15, D19: o prompt do Claude Code chega à ferramenta, e arquivo
+// ausente não derruba o jamesd.
+func TestConstruirClaudeCodeLevaOPrompt(t *testing.T) {
+	c := construirClaudeCode(&config.Config{ClaudeCodeDiretorio: "/x"}, "prompt de teste")
+	if c.Prompt != "prompt de teste" {
+		t.Errorf("Prompt = %q", c.Prompt)
+	}
+}
+
+func TestLerPromptDoClaudeCode(t *testing.T) {
+	texto := lerPromptDoClaudeCode("../../prompts/claude_code.md")
+	for _, trecho := range []string{"James", "Português do Brasil", "caveman", "commit", "credencial", "Pergunta difícil"} {
+		if !strings.Contains(texto, trecho) {
+			t.Errorf("o prompt do repositório não diz %q", trecho)
+		}
+	}
+	if got := lerPromptDoClaudeCode(filepath.Join(t.TempDir(), "nao-existe.md")); got != "" {
+		t.Errorf("arquivo ausente deveria dar vazio, veio %q", got)
 	}
 }

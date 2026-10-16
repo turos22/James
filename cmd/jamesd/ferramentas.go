@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"strings"
 	"time"
 
 	"james/internal/agente"
@@ -95,11 +97,25 @@ func construirBusca(cfg *config.Config) *ferramentas.Busca {
 // construirClaudeCode aplica diretório e timeout vindos do config.toml.
 // Diretorio nunca é herdado do cwd do jamesd — sem isso, o James poderia
 // mandar o Claude Code editar o próprio código-fonte do James (decisão D6).
-func construirClaudeCode(cfg *config.Config) *ferramentas.ClaudeCode {
+// prompt é o de prompts/claude_code.md (lerPromptDoClaudeCode).
+func construirClaudeCode(cfg *config.Config, prompt string) *ferramentas.ClaudeCode {
 	c := ferramentas.NovoClaudeCode()
 	c.Diretorio = cfg.ClaudeCodeDiretorio
 	c.Timeout = time.Duration(cfg.ClaudeCodeTimeoutSegundos) * time.Second
+	c.Prompt = prompt
 	return c
+}
+
+// lerPromptDoClaudeCode lê o prompt próprio do Claude Code (spec 2026-10-15,
+// D19). Sem o arquivo, o jamesd sobe mesmo assim, com aviso: a ferramenta
+// funciona, só responde no formato padrão do Claude Code.
+func lerPromptDoClaudeCode(caminho string) string {
+	bruto, err := os.ReadFile(caminho)
+	if err != nil {
+		slog.Warn("prompt do Claude Code não lido; a ferramenta roda sem ele", "arquivo", caminho, "erro", err)
+		return ""
+	}
+	return strings.TrimSpace(string(bruto))
 }
 
 // construirProvedor escolhe quem responde pelo [agente] provedor do

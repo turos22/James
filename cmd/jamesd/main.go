@@ -73,7 +73,7 @@ func executar() error {
 	if err := registrarTerminal(registro, cfg, ferramentas.TerminalSuportado); err != nil {
 		return fmt.Errorf("registrar executar_comando_sistema: %w", err)
 	}
-	if err := registro.Registrar(construirClaudeCode(cfg)); err != nil {
+	if err := registro.Registrar(construirClaudeCode(cfg, lerPromptDoClaudeCode("prompts/claude_code.md"))); err != nil {
 		return fmt.Errorf("registrar perguntar_ao_claude_code: %w", err)
 	}
 	if cfg.ClaudeCodeDiretorio == "" {

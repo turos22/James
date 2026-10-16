@@ -216,6 +216,7 @@ func TestMontarArgsPrimeiraChamadaUsaSessionID(t *testing.T) {
 		"-p", "refatora o main.go",
 		"--output-format", "json",
 		"--permission-mode", "acceptEdits",
+		"--setting-sources", "project,local",
 		"--session-id", "11111111-2222-3333-4444-555555555555",
 	}
 	if !slices.Equal(got, querido) {
@@ -229,6 +230,7 @@ func TestMontarArgsRetomadaUsaResume(t *testing.T) {
 		"-p", "agora ajusta o teste",
 		"--output-format", "json",
 		"--permission-mode", "acceptEdits",
+		"--setting-sources", "project,local",
 		"--resume", "11111111-2222-3333-4444-555555555555",
 	}
 	if !slices.Equal(got, querido) {

@@ -30,6 +30,10 @@ type ClaudeCode struct {
 
 	Timeout time.Duration
 
+	// Prompt vai com --append-system-prompt (prompts/claude_code.md, spec
+	// 2026-10-15 D19). Vazio, a flag não vai.
+	Prompt string
+
 	// mu protege sessoesIniciadas: sessões diferentes despacham em paralelo, e
 	// uma mesma sessão pode ter mais de uma chamada em voo.
 	mu               sync.Mutex
@@ -183,8 +187,11 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 	}
 
 	sessaoID := idDaSessao(SessaoDo(ctx), pasta)
-	bruto, err := c.Executor(ctxClaude, pasta,
-		MontarArgs(instrucao, sessaoID, c.jaIniciou(sessaoID)))
+	linha := MontarArgs(instrucao, sessaoID, c.jaIniciou(sessaoID))
+	if c.Prompt != "" {
+		linha = append(linha, "--append-system-prompt", c.Prompt)
+	}
+	bruto, err := c.Executor(ctxClaude, pasta, linha)
 	if errors.Is(ctxClaude.Err(), context.DeadlineExceeded) {
 		return "", fmt.Errorf("Claude Code excedeu o tempo limite de %s e foi encerrado", c.Timeout)
 	}
@@ -204,7 +211,21 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 	if res.IsError {
 		return "", fmt.Errorf("Claude Code reportou erro: %s", res.Result)
 	}
-	return res.Result, nil
+	return cortarResposta(res.Result), nil
+}
+
+// maxCaracteresDaResposta: a resposta vai inteira ao modelo, ao banco e à
+// janela de contexto (spec 2026-10-15, D22).
+const maxCaracteresDaResposta = 8000
+
+// cortarResposta corta por caractere, não por byte, e marca o corte.
+func cortarResposta(texto string) string {
+	r := []rune(texto)
+	if len(r) <= maxCaracteresDaResposta {
+		return texto
+	}
+	return string(r[:maxCaracteresDaResposta]) +
+		fmt.Sprintf("\n[resposta do Claude Code cortada: %d caracteres]", len(r))
 }
 
 // variaveisQueSequestram são as variáveis de ambiente que apontariam o Claude
@@ -248,6 +269,11 @@ func MontarArgs(instrucao, sessaoID string, retomar bool) []string {
 		"-p", instrucao,
 		"--output-format", "json",
 		"--permission-mode", "acceptEdits",
+		// Sem "user": o ~/.claude/CLAUDE.md do Arthur (caveman, skills, modo
+		// trabalho) é para conversar com ele, não para responder ao James.
+		// Medido em 2026-10-16: com project,local ele sai e a assinatura
+		// continua funcionando. O CLAUDE.md do projeto da pasta continua valendo.
+		"--setting-sources", "project,local",
 	}
 	if sessaoID == "" {
 		return args
