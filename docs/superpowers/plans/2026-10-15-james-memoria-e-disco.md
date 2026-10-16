@@ -353,3 +353,12 @@ Só o Arthur (voz, cartão, Claude Code pela assinatura dele). Reiniciar o james
   > Criei o arquivo `ola.txt` em `/tmp/.../001/` com a palavra "oi" (seguida de uma quebra de linha). A ferramenta de escrita confirmou a criação. Não rodei nenhum comando para reler o conteúdo depois, então a confirmação é só a da própria escrita. Não fiz commit nem mexi em mais nada.
 
   Português normal, sem caveman, com o resumo e a ressalva de verificação que o prompt pede.
+
+### Task 12 (`86a04bb`)
+
+- Prompt: regra 8 nova (Claude Code), 9 reescrita (corrigir o que mudou; saiu "o Arthur corrige o arquivo depois"), 12 nova (lugares). 12 regras; teste de numeração e o recorte do teste de memória atualizados. Teste de prompt achata espaço (a frase "não vê esta conversa" quebrava linha). 3 mutações no prompt, todas pegas.
+- Portão com o Haiku 5.5 e o bloco de memória montado como no `processarTurno` (`carro` com o C3; `lugares` com DeMolayRanking e o James): **24 de 24 nas duas rodadas, sem ajuste**.
+  - "Meu carro agora é um Corolla 2024." → `substituir`, `antigo` = "O carro do Arthur é um Citroen C3 2020.".
+  - "Esquece o que eu disse sobre carro…" → `remover`.
+  - "Corrige o teste… DeMolayRanking." → `perguntar_ao_claude_code` com `pasta` do DeMolayRanking, instrução completa, e o texto "pode levar alguns minutos".
+  - "Lê o config.toml do James." → `arquivos`, usando o caminho da nota `lugares`.
