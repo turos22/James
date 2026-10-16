@@ -1,7 +1,6 @@
 package memoria
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,8 +12,15 @@ import (
 // Corrigir a memória em vez de só acumular (spec 2026-10-15 memória e disco,
 // D2 a D7): o modelo vê a nota no prompt e troca o fato que mudou.
 
-// ErrJaExiste: Acrescentar de uma linha que a nota já tem (D5).
-var ErrJaExiste = errors.New("já estava na memória")
+// ErrJaExiste: Acrescentar de uma linha que a nota já tem (D5). O método
+// JaExiste deixa o pacote ferramentas reconhecer o caso por errors.As sem
+// importar memoria (fecharia o ciclo memoria → agente → ferramentas).
+var ErrJaExiste error = erroJaExiste{}
+
+type erroJaExiste struct{}
+
+func (erroJaExiste) Error() string  { return "já estava na memória" }
+func (erroJaExiste) JaExiste() bool { return true }
 
 // pastaDoHistorico guarda a versão anterior de cada nota reescrita. Começa com
 // ponto e é pasta: carregarNotas e Assuntos já pulam, então não entra no prompt.
