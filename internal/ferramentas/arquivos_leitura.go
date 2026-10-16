@@ -2,6 +2,7 @@ package ferramentas
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -318,6 +319,14 @@ func buscarArquivos(raiz string, o opcoesBusca) (string, error) {
 	if !info.IsDir() {
 		return "", fmt.Errorf("%s é um arquivo, use ler", raiz)
 	}
+	// Só por nome: o índice do sistema responde em milissegundos. Falhou ou
+	// não achou nada (arquivo criado depois da última atualização), varre.
+	if o.Conteudo == "" {
+		if linhas, cortou, err := buscarPeloIndice(context.Background(), raiz, o); err == nil && len(linhas) > 0 {
+			return formatarBuscaDeArquivos(raiz, linhas, cortou, false), nil
+		}
+	}
+
 	agora := o.agora
 	if agora == nil {
 		agora = time.Now
@@ -391,9 +400,13 @@ func buscarArquivos(raiz string, o opcoesBusca) (string, error) {
 	if err != nil {
 		return "", erroDeLeitura(raiz, err)
 	}
+	return formatarBuscaDeArquivos(raiz, resultados, cortadaPorQuantidade, cortadaPorTempo), nil
+}
 
+// formatarBuscaDeArquivos é a resposta da busca, venha do índice ou da varredura.
+func formatarBuscaDeArquivos(raiz string, resultados []string, cortadaPorQuantidade, cortadaPorTempo bool) string {
 	if len(resultados) == 0 {
-		return "nenhum resultado em " + raiz, nil
+		return "nenhum resultado em " + raiz
 	}
 	if len(resultados) > maxResultadosDaBusca {
 		resultados = resultados[:maxResultadosDaBusca]
@@ -405,5 +418,5 @@ func buscarArquivos(raiz string, o opcoesBusca) (string, error) {
 	if cortadaPorTempo {
 		saida += "\n[busca cortada: passou de 5 s; refine o pedido ou procure numa pasta menor]"
 	}
-	return saida, nil
+	return saida
 }
