@@ -312,3 +312,44 @@ Só o Arthur (voz, cartão, Claude Code pela assinatura dele). Reiniciar o james
   - `preferencias`: sobrou só "O Arthur gosta bastante dos filmes da Marvel e de Dragon Ball." (2 linhas só de Marvel e as 2 da chave saíram);
   - `lugares` (novo): "O James (este projeto) fica em ~/SI/Projetos/Athena(Go)/meu-app-ts; o .env dele tem a CLAUDE_API_KEY.".
 - `.historico/`: 4 backups (1 de `carro`, 3 de `preferencias`). Nenhum valor de chave lido ou escrito.
+
+### Task 4 (`b7a35e8`)
+
+- `rodarIndice` (executor injetável), `comandoDoIndice` (`plocate -0 -i -b -- <nome>`), `dividirPorNUL`, `aceitarDoIndice` e `buscarPeloIndice`. Windows: sem índice.
+- O filtro usa `filepath.Rel` em vez de prefixo de texto (resolve a pasta-irmã de prefixo igual).
+- Teste com o plocate real (pulado sem plocate): acha o `go.mod` do repositório e para no 3º resultado dentro do prazo.
+- 9 mutações + 3 refeitas. Uma sobreviveu até o teste checar a pasta-irmã **com** `incluir_ocultos`: sem o `Rel`, o `..` do caminho caía na regra de ocultos e mascarava o defeito. Uma era equivalente (`info == nil` igual a erro no `Lstat`) e foi trocada.
+
+### Task 5 (`234fbd8`)
+
+- `buscar` só por nome usa o índice; erro ou zero resultados → varredura. Formato igual (`formatarBuscaDeArquivos`, porque `formatarBusca` já existia na busca web).
+- Os testes antigos de busca passam pela reserva (o plocate real não conhece as pastas temporárias): a mutação que tira a reserva derruba três deles.
+- **Medido na home** (`nome=".env"`, com ocultos): índice **5 ms**, 25 resultados, acha o `.env` do James; varredura **5,03 s**, cortada pelo prazo, **não acha**.
+
+### Task 6 (`7cf889a`)
+
+- `max_iteracoes` 8 no default e no `config.toml`.
+
+### Task 7 (`fbd5d77`)
+
+- `expandirTil` no diretório do Claude Code (toml e env); `config.toml` → `~/SI/Projetos/james-workspace`. `~usuario` não é expandido.
+
+### Task 8 (`37dbeec`)
+
+- `pasta` por pedido; inválida (relativa, inexistente, arquivo, piso) → `ConfirmacaoNecessaria` false e `Executar` com erro sem rodar. Sem `pasta`, sempre pede (teste antigo intacto). Cartão "pedir ao Claude Code, em <pasta>: <instrução>", cortada em 300.
+- Uma mutação sobreviveu até o teste ganhar a fronteira exata (300 inteira, 301 cortada).
+
+### Task 9 (`a8cd331`)
+
+- `idDaSessao` = UUID v5 de (sessão do James, NUL, pasta). O teste antigo que exigia o id cru da sessão do James foi atualizado.
+
+### Task 10 (`b791b8c`)
+
+- `prompts/claude_code.md` (32 linhas) com `--append-system-prompt`; `--setting-sources project,local` sempre; corte em 8000 caracteres por rune, com a marca. `main` lê o prompt; arquivo ausente só avisa no log.
+
+### Task 11
+
+- `JAMES_TESTE_CLAUDE_CODE=1`: passou na **1ª rodada**, 8,7 s. Resposta real:
+  > Criei o arquivo `ola.txt` em `/tmp/.../001/` com a palavra "oi" (seguida de uma quebra de linha). A ferramenta de escrita confirmou a criação. Não rodei nenhum comando para reler o conteúdo depois, então a confirmação é só a da própria escrita. Não fiz commit nem mexi em mais nada.
+
+  Português normal, sem caveman, com o resumo e a ressalva de verificação que o prompt pede.
