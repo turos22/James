@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // ClaudeCode roda o agente Claude Code headless e devolve ao modelo a
@@ -180,7 +182,7 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 		defer cancelar()
 	}
 
-	sessaoID := SessaoDo(ctx)
+	sessaoID := idDaSessao(SessaoDo(ctx), pasta)
 	bruto, err := c.Executor(ctxClaude, pasta,
 		MontarArgs(instrucao, sessaoID, c.jaIniciou(sessaoID)))
 	if errors.Is(ctxClaude.Err(), context.DeadlineExceeded) {
@@ -254,4 +256,18 @@ func MontarArgs(instrucao, sessaoID string, retomar bool) []string {
 		return append(args, "--resume", sessaoID)
 	}
 	return append(args, "--session-id", sessaoID)
+}
+
+// espacoDasSessoes é o namespace dos ids de sessão do Claude Code (UUID v5).
+var espacoDasSessoes = uuid.NewSHA1(uuid.NameSpaceURL, []byte("james/perguntar_ao_claude_code"))
+
+// idDaSessao deriva o id da sessão do Claude Code de (sessão do James, pasta)
+// (spec 2026-10-15, D18). O Claude Code guarda a conversa por pasta de
+// trabalho: na mesma pasta o contexto continua, em outra começa do zero. O NUL
+// separa os campos, então ("s", "x/p") e ("sx", "/p") não colidem.
+func idDaSessao(sessaoJames, pasta string) string {
+	if sessaoJames == "" {
+		return ""
+	}
+	return uuid.NewSHA1(espacoDasSessoes, []byte(sessaoJames+"\x00"+pasta)).String()
 }

@@ -268,8 +268,9 @@ func TestClaudeCodePrimeiraChamadaCriaSessao(t *testing.T) {
 	if !slices.Contains(argsRecebidos, "--session-id") {
 		t.Errorf("primeira chamada deveria usar --session-id: %v", argsRecebidos)
 	}
-	if !slices.Contains(argsRecebidos, "11111111-2222-3333-4444-555555555555") {
-		t.Errorf("o id da sessão do James deveria ir como id da sessão do Claude Code: %v", argsRecebidos)
+	// Desde a spec 2026-10-15 (D18), o id é derivado de (sessão do James, pasta).
+	if !slices.Contains(argsRecebidos, idDaSessao("11111111-2222-3333-4444-555555555555", "C:\\x")) {
+		t.Errorf("o id da sessão do Claude Code deveria vir da sessão do James e da pasta: %v", argsRecebidos)
 	}
 }
 
