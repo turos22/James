@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -185,6 +186,7 @@ func Carregar(caminhoToml string) (*Config, error) {
 	if d := os.Getenv("JAMES_CLAUDE_CODE_DIRETORIO"); d != "" {
 		cfg.ClaudeCodeDiretorio = d
 	}
+	cfg.ClaudeCodeDiretorio = expandirTil(cfg.ClaudeCodeDiretorio)
 
 	// O modelo padrão acompanha o provedor: um único default global daria
 	// "gemini-2.5-flash" mandado pra API da Anthropic.
@@ -224,6 +226,19 @@ func Carregar(caminhoToml string) (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// expandirTil troca "~" e "~/..." pela home. "~usuario" fica como está: o
+// jamesd só conhece a própria home.
+func expandirTil(caminho string) string {
+	if caminho != "~" && !strings.HasPrefix(caminho, "~/") {
+		return caminho
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return caminho
+	}
+	return filepath.Join(home, strings.TrimPrefix(caminho, "~"))
 }
 
 func valorOuDefault(v, def string) string {

@@ -407,3 +407,50 @@ func TestMaxIteracoesPadraoEDoRepositorioSaoOito(t *testing.T) {
 		t.Errorf("config.toml do repositório = %d, queria 8", cfg.MaxIteracoes)
 	}
 }
+
+// Spec 2026-10-15, D17: o caminho do Claude Code aceita ~, no toml e na env.
+func TestDiretorioDoClaudeCodeExpandeTil(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "chave-de-teste")
+	t.Setenv("CLAUDE_API_KEY", "sk-ant-teste")
+	t.Setenv("DATABASE_URL", "postgres://x:y@localhost:5433/james")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	casos := []struct{ toml, env, quer string }{
+		{toml: "~/x", quer: filepath.Join(home, "x")},
+		{toml: "~", quer: home},
+		{toml: "/abs/y", quer: "/abs/y"},
+		{toml: "", quer: ""},
+		{toml: "/abs/y", env: "~/z", quer: filepath.Join(home, "z")},
+		{toml: "~usuario/x", quer: "~usuario/x"}, // ~usuario não é expandido
+	}
+	for _, c := range casos {
+		t.Setenv("JAMES_CLAUDE_CODE_DIRETORIO", c.env)
+		conteudo := "[ferramentas.claude_code]\ndiretorio = \"" + c.toml + "\"\n"
+		cfg, err := Carregar(escreverToml(t, t.TempDir(), conteudo))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.ClaudeCodeDiretorio != c.quer {
+			t.Errorf("toml=%q env=%q → %q, queria %q", c.toml, c.env, cfg.ClaudeCodeDiretorio, c.quer)
+		}
+	}
+}
+
+func TestConfigDoRepositorioApontaOClaudeCodeParaOFedora(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "chave-de-teste")
+	t.Setenv("CLAUDE_API_KEY", "sk-ant-teste")
+	t.Setenv("DATABASE_URL", "postgres://x:y@localhost:5433/james")
+	t.Setenv("JAMES_CLAUDE_CODE_DIRETORIO", "")
+	home, _ := os.UserHomeDir()
+
+	cfg, err := Carregar("../../config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if quer := filepath.Join(home, "SI", "Projetos", "james-workspace"); cfg.ClaudeCodeDiretorio != quer {
+		t.Errorf("diretorio = %q, queria %q", cfg.ClaudeCodeDiretorio, quer)
+	}
+}

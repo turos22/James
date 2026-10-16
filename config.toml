@@ -54,8 +54,10 @@ max_bytes_saida = 65536
 
 [ferramentas.claude_code]
 # Obrigatório para usar perguntar_ao_claude_code. Sem default de propósito:
-# o cwd herdado do jamesd é a raiz do repo do próprio James.
-diretorio = "C:\\Users\\Arthur\\SI\\Projetos\\james-workspace"
+# o cwd herdado do jamesd é a raiz do repo do próprio James. É a pasta quando o
+# pedido não diz qual (o parâmetro pasta escolhe outra). Aceita ~. No Windows,
+# use a variável JAMES_CLAUDE_CODE_DIRETORIO, que vence este valor.
+diretorio = "~/SI/Projetos/james-workspace"
 timeout_segundos = 600
 
 [ferramentas.busca]
