@@ -23,6 +23,9 @@ type Vault struct {
 	OrcamentoTokens int
 
 	mu sync.Mutex
+
+	// agora dá o instante do nome do backup (vault_edicao.go); nil é time.Now.
+	agora func() time.Time
 }
 
 func NovoVault(raiz string, orcamentoTokens int) *Vault {
@@ -54,6 +57,14 @@ func (v *Vault) Acrescentar(assunto, texto string) error {
 
 	if err := os.MkdirAll(v.Raiz, 0o755); err != nil {
 		return fmt.Errorf("erro ao criar diretório de memória: %w", err)
+	}
+
+	// Linha que a nota já tem não entra de novo (D5 da spec de 2026-10-15).
+	// A leitura é sob o mesmo v.mu, então não corre com outro Acrescentar.
+	if repetida, err := jaTemLinha(caminho, texto); err != nil {
+		return err
+	} else if repetida {
+		return ErrJaExiste
 	}
 
 	arq, err := os.OpenFile(caminho, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
