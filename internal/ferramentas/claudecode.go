@@ -87,6 +87,7 @@ func (c *ClaudeCode) Declaracao() Declaracao {
 		Descricao: "Usa o agente Claude Code pra interagir com o ambiente de desenvolvimento. Devolve a resposta do agente.",
 		Parametros: map[string]Parametro{
 			"instrucao": {Tipo: "string", Descricao: "instrução ou mensagem pro Claude Code"},
+			"pasta":     {Tipo: "string", Descricao: "pasta do projeto, absoluta ou começando por ~; sem ela, a pasta de trabalho padrão"},
 		},
 		Obrigatorios: []string{"instrucao"},
 	}
@@ -105,16 +106,71 @@ func (c *ClaudeCode) Nivel() Nivel { return NivelPerigoso }
 // Sempre true, e não condicional aos args: a instrução é texto livre em
 // linguagem natural, e não há como classificar com honestidade o que o Claude
 // Code vai decidir fazer com ela.
-func (c *ClaudeCode) ConfirmacaoNecessaria(map[string]any) bool { return true }
+//
+// A única exceção (spec 2026-10-15, D16): pasta pedida inválida não pede, porque
+// não há nada a aprovar e o Executar devolve o erro sem rodar nada. Sem pasta,
+// continua sempre.
+func (c *ClaudeCode) ConfirmacaoNecessaria(args map[string]any) bool {
+	if bruta, _ := args["pasta"].(string); strings.TrimSpace(bruta) == "" {
+		return true
+	}
+	_, err := c.pastaDoPedido(args)
+	return err == nil
+}
+
+// DescricaoDaConfirmacao implementa DescreveConfirmacao: onde e o quê.
+func (c *ClaudeCode) DescricaoDaConfirmacao(args map[string]any) string {
+	pasta, err := c.pastaDoPedido(args)
+	if err != nil {
+		return ""
+	}
+	instrucao, _ := args["instrucao"].(string)
+	if r := []rune(instrucao); len(r) > larguraDaInstrucaoNoCartao {
+		instrucao = string(r[:larguraDaInstrucaoNoCartao]) + "…"
+	}
+	return "pedir ao Claude Code, em " + pasta + ": " + instrucao
+}
+
+const larguraDaInstrucaoNoCartao = 300
+
+// pastaDoPedido é a pasta onde o Claude Code roda: a do pedido, ou a do
+// config. A do pedido precisa existir, ser pasta e não ser o piso (raiz, home
+// inteira, pasta de sistema): com acceptEdits, o Claude Code edita e roda
+// comando onde estiver.
+func (c *ClaudeCode) pastaDoPedido(args map[string]any) (string, error) {
+	bruta, _ := args["pasta"].(string)
+	if strings.TrimSpace(bruta) == "" {
+		if c.Diretorio == "" {
+			return "", fmt.Errorf("diretório de trabalho do Claude Code não configurado " +
+				"(ferramentas.claude_code.diretorio no config.toml)")
+		}
+		return c.Diretorio, nil
+	}
+	pasta, err := ResolverCaminho(bruta)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(pasta)
+	if err != nil {
+		return "", fmt.Errorf("a pasta %s não existe", pasta)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("%s não é uma pasta", pasta)
+	}
+	if CaminhoProtegido(pasta) {
+		return "", fmt.Errorf("não mando o Claude Code trabalhar em %s (raiz, home inteira ou pasta do sistema): diga a pasta do projeto", pasta)
+	}
+	return pasta, nil
+}
 
 func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string, error) {
 	instrucao, ok := args["instrucao"].(string)
 	if !ok || instrucao == "" {
 		return "", fmt.Errorf("parâmetro instrucao ausente ou vazio")
 	}
-	if c.Diretorio == "" {
-		return "", fmt.Errorf("diretório de trabalho do Claude Code não configurado " +
-			"(ferramentas.claude_code.diretorio no config.toml)")
+	pasta, err := c.pastaDoPedido(args)
+	if err != nil {
+		return "", err
 	}
 
 	ctxClaude := ctx
@@ -125,7 +181,7 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 	}
 
 	sessaoID := SessaoDo(ctx)
-	bruto, err := c.Executor(ctxClaude, c.Diretorio,
+	bruto, err := c.Executor(ctxClaude, pasta,
 		MontarArgs(instrucao, sessaoID, c.jaIniciou(sessaoID)))
 	if errors.Is(ctxClaude.Err(), context.DeadlineExceeded) {
 		return "", fmt.Errorf("Claude Code excedeu o tempo limite de %s e foi encerrado", c.Timeout)
