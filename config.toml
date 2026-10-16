@@ -13,7 +13,8 @@ provedor = "anthropic"
 # Se voltar para provedor = "gemini", troque o modelo (ex.: "gemini-2.5-flash",
 # e nunca "gemini-2.5-flash-lite", o mais fraco da família).
 modelo = "claude-haiku-5-5"
-max_iteracoes = 5
+# 5 não bastava para procurar um arquivo e ainda agir (aceite de 2026-10-14).
+max_iteracoes = 8
 timeout_segundos = 30
 
 [memoria]

@@ -156,7 +156,7 @@ func Carregar(caminhoToml string) (*Config, error) {
 
 		Provedor:        valorOuDefault(arq.Agente.Provedor, provedorPadrao),
 		Modelo:          arq.Agente.Modelo, // o padrão depende do provedor, abaixo
-		MaxIteracoes:    intOuDefault(arq.Agente.MaxIteracoes, 5),
+		MaxIteracoes:    intOuDefault(arq.Agente.MaxIteracoes, 8),
 		TimeoutSegundos: intOuDefault(arq.Agente.TimeoutSegundos, 30),
 
 		OrcamentoTokens:  intOuDefault(arq.Memoria.OrcamentoTokens, 8000),

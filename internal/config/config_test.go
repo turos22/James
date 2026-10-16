@@ -383,3 +383,27 @@ func TestCarregarTTSURLSoAceitaLoopback(t *testing.T) {
 		}
 	}
 }
+
+// Spec 2026-10-15 memória e disco, D14: "me mostra a chave do Claude" estourou
+// 5 passos procurando o .env; 8 dá folga para procurar e ainda agir.
+func TestMaxIteracoesPadraoEDoRepositorioSaoOito(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "chave-de-teste")
+	t.Setenv("CLAUDE_API_KEY", "sk-ant-teste")
+	t.Setenv("DATABASE_URL", "postgres://x:y@localhost:5433/james")
+
+	cfg, err := Carregar(escreverToml(t, t.TempDir(), ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MaxIteracoes != 8 {
+		t.Errorf("default = %d, queria 8", cfg.MaxIteracoes)
+	}
+
+	cfg, err = Carregar("../../config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MaxIteracoes != 8 {
+		t.Errorf("config.toml do repositório = %d, queria 8", cfg.MaxIteracoes)
+	}
+}
