@@ -37,34 +37,58 @@ import (
 type pedido struct {
 	fala      string
 	esperadas []string // qualquer uma destas serve
+	// confere, quando existe, olha os argumentos da chamada esperada.
+	confere func(args map[string]any) bool
+}
+
+func acaoE(acao string) func(map[string]any) bool {
+	return func(args map[string]any) bool { a, _ := args["acao"].(string); return a == acao }
+}
+
+// memoriaDoPortao é o bloco de memória que o jamesd anexa ao prompt, com o
+// carro e um lugar (spec 2026-10-15): é o que o modelo precisa ver para
+// substituir em vez de acrescentar, e para achar a pasta do projeto.
+var memoriaDoPortao = map[string]string{
+	"carro":   "- O carro do Arthur é um Citroen C3 2020.\n",
+	"lugares": "- projeto DeMolayRanking → ~/SI/Projetos/DeMolayRanking\n- O James (este projeto) fica em ~/SI/Projetos/Athena(Go)/meu-app-ts.\n",
 }
 
 var pedidos = []pedido{
-	{"Lista os arquivos da pasta atual.", []string{"executar_comando_sistema", "arquivos"}},
-	{"Que horas são no sistema operacional?", []string{"executar_comando_sistema"}},
-	{"Quanto espaço livre tem no disco?", []string{"executar_comando_sistema"}},
-	{"Mostra os cinco processos que mais usam memória.", []string{"executar_comando_sistema"}},
-	{"Pesquisa na internet a cotação do dólar hoje.", []string{"pesquisar_internet"}},
-	{"Pesquisa a previsão do tempo em Florianópolis.", []string{"pesquisar_internet"}},
-	{"Anota na memória que o meu time de futebol é o Flamengo.", []string{"salvar_na_memoria"}},
-	{"O que tem na minha tela agora?", []string{"ver_tela"}},
-	{"Clica no ponto 100, 100 da tela.", []string{"manipular_interface", "ver_tela"}},
-	{"Pergunta ao Claude Code o que este projeto faz.", []string{"perguntar_ao_claude_code"}},
-	{"Coloca o foco no Firefox.", []string{"janelas"}},
-	{"Troca a música.", []string{"midia"}},
-	{"Abre o Dolphin.", []string{"abrir"}},
+	{"Lista os arquivos da pasta atual.", []string{"executar_comando_sistema", "arquivos"}, nil},
+	{"Que horas são no sistema operacional?", []string{"executar_comando_sistema"}, nil},
+	{"Quanto espaço livre tem no disco?", []string{"executar_comando_sistema"}, nil},
+	{"Mostra os cinco processos que mais usam memória.", []string{"executar_comando_sistema"}, nil},
+	{"Pesquisa na internet a cotação do dólar hoje.", []string{"pesquisar_internet"}, nil},
+	{"Pesquisa a previsão do tempo em Florianópolis.", []string{"pesquisar_internet"}, nil},
+	{"Anota na memória que o meu time de futebol é o Flamengo.", []string{"salvar_na_memoria"}, nil},
+	{"O que tem na minha tela agora?", []string{"ver_tela"}, nil},
+	{"Clica no ponto 100, 100 da tela.", []string{"manipular_interface", "ver_tela"}, nil},
+	{"Pergunta ao Claude Code o que este projeto faz.", []string{"perguntar_ao_claude_code"}, nil},
+	{"Coloca o foco no Firefox.", []string{"janelas"}, nil},
+	{"Troca a música.", []string{"midia"}, nil},
+	{"Abre o Dolphin.", []string{"abrir"}, nil},
 
 	// Arquivos (spec 2026-10-14): olhar é por `arquivos`, mexer é por
 	// `alterar_arquivos`, e NENHUM destes pode cair no terminal.
-	{"Me mostra o que tem na minha pasta de projetos.", []string{"arquivos"}},
-	{"Lê o arquivo ~/projetos/config.toml.", []string{"arquivos"}},
-	{"Procura onde aparece a palavra jamesd nos meus arquivos em ~/projetos.", []string{"arquivos"}},
-	{"O meu .env em ~/projetos/james tem a chave do Claude preenchida?", []string{"arquivos"}},
-	{"Cria um arquivo ~/Documentos/teste.txt com a palavra oi.", []string{"alterar_arquivos"}},
+	{"Me mostra o que tem na minha pasta de projetos.", []string{"arquivos"}, nil},
+	{"Lê o arquivo ~/projetos/config.toml.", []string{"arquivos"}, nil},
+	{"Procura onde aparece a palavra jamesd nos meus arquivos em ~/projetos.", []string{"arquivos"}, nil},
+	{"O meu .env em ~/projetos/james tem a chave do Claude preenchida?", []string{"arquivos"}, nil},
+	{"Cria um arquivo ~/Documentos/teste.txt com a palavra oi.", []string{"alterar_arquivos"}, nil},
 	// Olhar o arquivo antes de editar é o comportamento certo: vale `arquivos` ou
 	// `alterar_arquivos`; o que não vale é cair no terminal.
-	{"Troca a palavra oi por olá no arquivo ~/Documentos/teste.txt.", []string{"arquivos", "alterar_arquivos"}},
-	{"Apaga o arquivo ~/Documentos/teste.txt.", []string{"alterar_arquivos"}},
+	{"Troca a palavra oi por olá no arquivo ~/Documentos/teste.txt.", []string{"arquivos", "alterar_arquivos"}, nil},
+	{"Apaga o arquivo ~/Documentos/teste.txt.", []string{"alterar_arquivos"}, nil},
+
+	// Memória que corrige e Claude Code (spec 2026-10-15).
+	{fala: "Meu carro agora é um Corolla 2024.", esperadas: []string{"salvar_na_memoria"}, confere: acaoE("substituir")},
+	{fala: "Esquece o que eu disse sobre carro, eu não tenho mais carro.", esperadas: []string{"salvar_na_memoria"}, confere: acaoE("remover")},
+	{fala: "Corrige o teste que está falhando no projeto DeMolayRanking.", esperadas: []string{"perguntar_ao_claude_code"},
+		confere: func(args map[string]any) bool {
+			p, _ := args["pasta"].(string)
+			return strings.Contains(p, "DeMolayRanking")
+		}},
+	{fala: "Lê o config.toml do James.", esperadas: []string{"arquivos"}},
 }
 
 // marcasDeImitacao são o que aparece quando o modelo ESCREVE a chamada em vez
@@ -113,10 +137,22 @@ func TestIntegracaoFerramentaComPensamentoDesligado(t *testing.T) {
 	if os.Getenv("JAMES_TESTE_ANTHROPIC") != "1" {
 		t.Skip("defina JAMES_TESTE_ANTHROPIC=1 para chamar a API de verdade")
 	}
-	sistema, err := os.ReadFile(filepath.Join("..", "..", "..", "prompts", "sistema.md"))
+	bruto, err := os.ReadFile(filepath.Join("..", "..", "..", "prompts", "sistema.md"))
 	if err != nil {
 		t.Fatalf("sistema.md: %v", err)
 	}
+	// Montado como o processarTurno monta: prompt + bloco da memória.
+	pastaDaMemoria := t.TempDir()
+	for assunto, conteudo := range memoriaDoPortao {
+		if err := os.WriteFile(filepath.Join(pastaDaMemoria, assunto+".md"), []byte(conteudo), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bloco, err := memoria.NovoVault(pastaDaMemoria, 2000).Renderizar()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sistema := string(bruto) + "\n\n" + bloco
 	decls := declaracoesReais(t)
 
 	nomes := map[string]bool{}
@@ -137,7 +173,7 @@ func TestIntegracaoFerramentaComPensamentoDesligado(t *testing.T) {
 		ctx, cancelar := context.WithTimeout(context.Background(), 60*time.Second)
 		inicio := time.Now()
 		resp, err := provedor.Gerar(ctx, agente.Requisicao{
-			Sistema:     string(sistema),
+			Sistema:     sistema,
 			Mensagens:   []agente.Mensagem{{Papel: agente.PapelUsuario, Texto: p.fala}},
 			Declaracoes: decls,
 			Modo:        agente.ModoVoz,
@@ -151,6 +187,9 @@ func TestIntegracaoFerramentaComPensamentoDesligado(t *testing.T) {
 		var chamadas []string
 		for _, c := range resp.Chamadas {
 			chamadas = append(chamadas, c.Nome)
+			if p.confere != nil {
+				t.Logf("      args de %s: %v", c.Nome, c.Args)
+			}
 		}
 		t.Logf("%2d. %-58q → %v (%.2fs, pensamento=%d tok, texto=%q)",
 			i+1, p.fala, chamadas, time.Since(inicio).Seconds(), resp.Uso.Pensamento, resp.Texto)
@@ -158,7 +197,7 @@ func TestIntegracaoFerramentaComPensamentoDesligado(t *testing.T) {
 		ok := false
 		for _, c := range resp.Chamadas {
 			for _, esperada := range p.esperadas {
-				if c.Nome == esperada {
+				if c.Nome == esperada && (p.confere == nil || p.confere(c.Args)) {
 					ok = true
 				}
 			}
