@@ -40,6 +40,15 @@ echo
 echo "[1/5] Conferindo pre-requisitos..."
 [ -f .env ] || falhar ".env nao encontrado na raiz. Copie .env.example para .env e preencha GEMINI_API_KEY, TAVILY_API_KEY, POSTGRES_PASSWORD e DATABASE_URL."
 docker info >/dev/null 2>&1 || falhar "o Docker nao respondeu. Rode: sudo systemctl start docker"
+# A 8080 tem que estar livre ANTES de subir qualquer coisa. Em 2026-10-24 outro
+# programa estava nela: o jamesd morreu com "address already in use", a espera
+# la embaixo aceitou a resposta 404 do intruso como "jamesd de pe" e a janela
+# abriu apontando para ele.
+if ss -ltnH "sport = :8080" 2>/dev/null | grep -q .; then
+    echo "  Quem esta com a 8080:"
+    ss -ltnpH "sport = :8080" 2>/dev/null | sed 's/^/     /'
+    falhar "a porta 8080 ja esta em uso (o jamesd precisa dela). Feche o programa acima ou um jamesd antigo que ficou de pe."
+fi
 echo "  ok"
 
 echo
@@ -158,11 +167,13 @@ PIDS+=($!)
 PID_JAMESD=$!
 
 for tentativa in $(seq 1 60); do
-    curl -s -m 2 http://127.0.0.1:8080/api/saude >/dev/null 2>&1 && break
+    # Vivo primeiro, e -f (so 2xx): qualquer resposta HTTP, ate 404 de outro
+    # programa na porta, passava como "jamesd de pe".
     if ! kill -0 "$PID_JAMESD" 2>/dev/null; then
         tail -n 20 "$LOGS/jamesd.log" >&2
         falhar "o jamesd morreu no arranque. Log completo: $LOGS/jamesd.log"
     fi
+    curl -sf -m 2 http://127.0.0.1:8080/api/saude >/dev/null 2>&1 && kill -0 "$PID_JAMESD" 2>/dev/null && break
     [ "$tentativa" -eq 60 ] && falhar "o jamesd nao respondeu em 60s. Veja $LOGS/jamesd.log"
     sleep 1
 done
