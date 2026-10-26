@@ -263,3 +263,25 @@ func TestConstruirClaudeCodeLevaAsListasDeComandos(t *testing.T) {
 		t.Errorf("Permitidos=%v Negados=%v", c.Permitidos, c.Negados)
 	}
 }
+
+func TestConstruirClaudeCodeComJanelaAoVivo(t *testing.T) {
+	c := construirClaudeCode(&config.Config{ClaudeCodeJanelaAoVivo: true}, "")
+	if c.AoVivo == nil || c.AoVivo.Caminho != ".executar/claude-code.log" {
+		t.Fatalf("AoVivo = %+v", c.AoVivo)
+	}
+	if c.AoVivo.Terminal != nil && c.AoVivo.Terminal[0] != "konsole" {
+		t.Errorf("terminal inesperado: %v", c.AoVivo.Terminal)
+	}
+	if c := construirClaudeCode(&config.Config{ClaudeCodeJanelaAoVivo: false}, ""); c.AoVivo != nil {
+		t.Error("desligada no config, mas ligou")
+	}
+}
+
+func TestTerminalAoVivoSoComKonsole(t *testing.T) {
+	if got := terminalAoVivo(func(string) (string, error) { return "/usr/bin/konsole", nil }); len(got) == 0 || got[0] != "konsole" || got[len(got)-1] != "-F" {
+		t.Errorf("com konsole: %v", got)
+	}
+	if got := terminalAoVivo(func(string) (string, error) { return "", os.ErrNotExist }); got != nil {
+		t.Errorf("sem konsole deveria ser nil: %v", got)
+	}
+}

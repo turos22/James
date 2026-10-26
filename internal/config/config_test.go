@@ -487,3 +487,19 @@ func TestComandosDoClaudeCode(t *testing.T) {
 		t.Errorf("toml não respeitado: %v / %v", cfg.ClaudeCodeComandosPermitidos, cfg.ClaudeCodeComandosNegados)
 	}
 }
+
+// Spec 2026-10-15, D25.
+func TestJanelaAoVivoDoClaudeCode(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "chave-de-teste")
+	t.Setenv("CLAUDE_API_KEY", "sk-ant-teste")
+	t.Setenv("DATABASE_URL", "postgres://x:y@localhost:5433/james")
+
+	cfg, err := Carregar(escreverToml(t, t.TempDir(), ""))
+	if err != nil || !cfg.ClaudeCodeJanelaAoVivo {
+		t.Errorf("padrão deveria ser ligado: %v %v", cfg.ClaudeCodeJanelaAoVivo, err)
+	}
+	cfg, err = Carregar(escreverToml(t, t.TempDir(), "[ferramentas.claude_code]\njanela_ao_vivo = false\n"))
+	if err != nil || cfg.ClaudeCodeJanelaAoVivo {
+		t.Errorf("false no toml deveria desligar: %v %v", cfg.ClaudeCodeJanelaAoVivo, err)
+	}
+}

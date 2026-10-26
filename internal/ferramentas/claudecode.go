@@ -1,11 +1,12 @@
 package ferramentas
 
 import (
+	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -39,6 +40,10 @@ type ClaudeCode struct {
 	Permitidos []string
 	Negados    []string
 
+	// AoVivo, quando não nil, mostra numa janela o que o Claude Code está
+	// fazendo (spec 2026-10-15, D25). Só o executor de verdade escreve nela.
+	AoVivo *JanelaAoVivo
+
 	// mu protege sessoesIniciadas: sessões diferentes despacham em paralelo, e
 	// uma mesma sessão pode ter mais de uma chamada em voo.
 	mu               sync.Mutex
@@ -67,26 +72,49 @@ func (c *ClaudeCode) marcarIniciada(sessaoID string) {
 }
 
 func NovoClaudeCode() *ClaudeCode {
-	return &ClaudeCode{Executor: rodarClaudeCode}
+	c := &ClaudeCode{}
+	c.Executor = c.rodar
+	return c
 }
 
-// resultadoClaudeCode é o recorte tipado do JSON de --output-format json.
+// resultadoClaudeCode é o recorte tipado da linha "result" do stream-json (e
+// do JSON único do --output-format json, que os testes antigos ainda usam).
 type resultadoClaudeCode struct {
 	Result    string `json:"result"`
 	IsError   bool   `json:"is_error"`
 	SessionID string `json:"session_id"`
 }
 
-func rodarClaudeCode(ctx context.Context, diretorio string, args []string) ([]byte, error) {
+// rodar é o executor de verdade: lê a saída em fluxo (stream-json, um evento
+// por linha) e, com a janela ao vivo ligada, escreve cada evento legível nela
+// enquanto o Claude Code trabalha. Devolve a saída inteira para o Executar
+// achar o resultado final.
+func (c *ClaudeCode) rodar(ctx context.Context, diretorio string, args []string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "claude", args...)
 	cmd.Dir = diretorio
 	cmd.Env = AmbienteSemAnthropic(os.Environ())
 
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
+	tubo, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	leitor := bufio.NewReader(tubo)
+	for {
+		linha, errLeitura := leitor.ReadBytes('\n')
+		stdout.Write(linha)
+		if c.AoVivo != nil && len(bytes.TrimSpace(linha)) > 0 {
+			c.AoVivo.Escrever(linhasLegiveis(linha))
+		}
+		if errLeitura != nil {
+			break
+		}
+	}
+	if err := cmd.Wait(); err != nil {
 		return stdout.Bytes(), fmt.Errorf("%w: %s", err, stderr.String())
 	}
 	return stdout.Bytes(), nil
@@ -202,6 +230,11 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 	if len(c.Negados) > 0 {
 		linha = append(linha, "--disallowedTools", regrasDeBash(c.Negados))
 	}
+	if c.AoVivo != nil {
+		if err := c.AoVivo.Comecar(pasta, instrucao, sessaoID); err != nil {
+			slog.Warn("janela ao vivo do Claude Code falhou; seguindo sem ela", "erro", err)
+		}
+	}
 	bruto, err := c.Executor(ctxClaude, pasta, linha)
 	if errors.Is(ctxClaude.Err(), context.DeadlineExceeded) {
 		return "", fmt.Errorf("Claude Code excedeu o tempo limite de %s e foi encerrado", c.Timeout)
@@ -215,9 +248,9 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 	// que nunca existiu.
 	c.marcarIniciada(sessaoID)
 
-	var res resultadoClaudeCode
-	if err := json.Unmarshal(bruto, &res); err != nil {
-		return "", fmt.Errorf("saída do Claude Code em formato inesperado: %w", err)
+	res, err := resultadoDoStream(bruto)
+	if err != nil {
+		return "", err
 	}
 	if res.IsError {
 		return "", fmt.Errorf("Claude Code reportou erro: %s", res.Result)
@@ -288,7 +321,9 @@ func AmbienteSemAnthropic(ambiente []string) []string {
 func MontarArgs(instrucao, sessaoID string, retomar bool) []string {
 	args := []string{
 		"-p", instrucao,
-		"--output-format", "json",
+		// stream-json (um evento por linha) é o que alimenta a janela ao vivo;
+		// --verbose é obrigatório com ele no modo -p.
+		"--output-format", "stream-json", "--verbose",
 		"--permission-mode", "acceptEdits",
 		// Sem "user": o ~/.claude/CLAUDE.md do Arthur (caveman, skills, modo
 		// trabalho) é para conversar com ele, não para responder ao James.

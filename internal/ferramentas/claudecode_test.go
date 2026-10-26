@@ -214,7 +214,7 @@ func TestMontarArgsPrimeiraChamadaUsaSessionID(t *testing.T) {
 	got := MontarArgs("refatora o main.go", "11111111-2222-3333-4444-555555555555", false)
 	querido := []string{
 		"-p", "refatora o main.go",
-		"--output-format", "json",
+		"--output-format", "stream-json", "--verbose",
 		"--permission-mode", "acceptEdits",
 		"--setting-sources", "project,local",
 		"--session-id", "11111111-2222-3333-4444-555555555555",
@@ -228,7 +228,7 @@ func TestMontarArgsRetomadaUsaResume(t *testing.T) {
 	got := MontarArgs("agora ajusta o teste", "11111111-2222-3333-4444-555555555555", true)
 	querido := []string{
 		"-p", "agora ajusta o teste",
-		"--output-format", "json",
+		"--output-format", "stream-json", "--verbose",
 		"--permission-mode", "acceptEdits",
 		"--setting-sources", "project,local",
 		"--resume", "11111111-2222-3333-4444-555555555555",

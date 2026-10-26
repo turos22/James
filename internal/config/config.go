@@ -51,6 +51,9 @@ type Config struct {
 	// Ausente no toml = o padrão; lista vazia = nenhum.
 	ClaudeCodeComandosPermitidos []string
 	ClaudeCodeComandosNegados    []string
+	// ClaudeCodeJanelaAoVivo abre uma janela mostrando o que o Claude Code
+	// faz (spec 2026-10-15, D25). Padrão: ligada.
+	ClaudeCodeJanelaAoVivo bool
 
 	BuscaTimeoutSegundos int
 	BuscaMaxResultados   int
@@ -95,6 +98,7 @@ type arquivoToml struct {
 			TimeoutSegundos    int      `toml:"timeout_segundos"`
 			ComandosPermitidos []string `toml:"comandos_permitidos"`
 			ComandosNegados    []string `toml:"comandos_negados"`
+			JanelaAoVivo       *bool    `toml:"janela_ao_vivo"`
 		} `toml:"claude_code"`
 		Busca struct {
 			TimeoutSegundos int `toml:"timeout_segundos"`
@@ -181,6 +185,7 @@ func Carregar(caminhoToml string) (*Config, error) {
 
 		ClaudeCodeComandosPermitidos: listaOuDefault(arq.Ferramentas.ClaudeCode.ComandosPermitidos, comandosPermitidosPadrao),
 		ClaudeCodeComandosNegados:    listaOuDefault(arq.Ferramentas.ClaudeCode.ComandosNegados, comandosNegadosPadrao),
+		ClaudeCodeJanelaAoVivo:       arq.Ferramentas.ClaudeCode.JanelaAoVivo == nil || *arq.Ferramentas.ClaudeCode.JanelaAoVivo,
 
 		BuscaTimeoutSegundos: intOuDefault(arq.Ferramentas.Busca.TimeoutSegundos, 20),
 		BuscaMaxResultados:   intOuDefault(arq.Ferramentas.Busca.MaxResultados, 5),

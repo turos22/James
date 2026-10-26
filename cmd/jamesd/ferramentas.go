@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -105,7 +106,20 @@ func construirClaudeCode(cfg *config.Config, prompt string) *ferramentas.ClaudeC
 	c.Prompt = prompt
 	c.Permitidos = cfg.ClaudeCodeComandosPermitidos
 	c.Negados = cfg.ClaudeCodeComandosNegados
+	if cfg.ClaudeCodeJanelaAoVivo {
+		c.AoVivo = ferramentas.NovaJanelaAoVivo(".executar/claude-code.log", terminalAoVivo(exec.LookPath))
+	}
 	return c
+}
+
+// terminalAoVivo é a janela que acompanha o log do Claude Code: o Konsole, se
+// existir (o Arthur usa KDE). Sem ele, nil: fica só o log. -n 60 mostra o fim
+// do que já aconteceu ao abrir; -F segue o arquivo mesmo se ele for recriado.
+func terminalAoVivo(procurar func(string) (string, error)) []string {
+	if _, err := procurar("konsole"); err != nil {
+		return nil
+	}
+	return []string{"konsole", "-p", "tabtitle=Claude Code (James)", "-e", "tail", "-n", "60", "-F"}
 }
 
 // lerPromptDoClaudeCode lê o prompt próprio do Claude Code (spec 2026-10-15,

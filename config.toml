@@ -63,6 +63,9 @@ diretorio = "~/SI/Projetos/james-workspace"
 # acceptEdits já roda rm/mv/cp dentro da pasta, por isso a lista de negados.
 # comandos_permitidos = ["go", "npm", "npx", "node", "pytest", "python", "python3", "cargo", "make", "git status", "git diff", "git log"]
 # comandos_negados = ["rm", "rmdir", "git push", "git reset", "git clean", "curl", "wget", "sudo"]
+# Janela (Konsole) que mostra ao vivo o que o Claude Code faz; o log fica em
+# .executar/claude-code.log. Padrão: ligada.
+# janela_ao_vivo = true
 timeout_segundos = 600
 
 [ferramentas.busca]
