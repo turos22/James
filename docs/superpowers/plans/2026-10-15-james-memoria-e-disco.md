@@ -389,3 +389,34 @@ Só o Arthur (voz, cartão, Claude Code pela assinatura dele). Reiniciar o james
   - "Esquece o que eu disse sobre carro…" → `remover`.
   - "Corrige o teste… DeMolayRanking." → `perguntar_ao_claude_code` com `pasta` do DeMolayRanking, instrução completa, e o texto "pode levar alguns minutos".
   - "Lê o config.toml do James." → `arquivos`, usando o caminho da nota `lugares`.
+
+### Primeiro aceite ao vivo (2026-10-26)
+
+- CA9 (Corolla e volta ao C3): OK, com backup de cada versão.
+- CA10: achou o `.env` em 2 buscas e **não** guardou em `lugares` → Task 17.
+- CA11: 4,9 s percebidos; a busca em si leva 2–10 ms (refeita com os mesmos argumentos). O tempo foi do turno no modo texto (pensamento, duas chamadas ao modelo).
+- CA12: **travou** ao aprovar. Causa achada no Postgres (aprovação "pendente" para sempre) e reproduzida no navegador: "Nova sessão" com o cartão aberto travava a leitora do WS (canal sem buffer). Corrigido em `4f37ef0` com teste e mutação. Defeito da fase 7A.
+- CA13: o Claude Code foi impedido de rodar `node` → Task 15.
+- CA14: OK.
+- CA15: o pedido foi digitado; o aviso foi gerado, mas a interface de texto só mostra a resposta final. Por voz, falta testar.
+- `executar.sh` (`77812d2`): a 8080 estava ocupada por outro programa em 24/10 e o script aceitava 404 como "jamesd de pé". Agora confere a porta no passo 1 e exige 2xx com o jamesd vivo.
+
+### Task 15 (`aad71bc`)
+
+- Medido com o CLI: sem listas, `node` é recusado e `rm` RODA (o `acceptEdits` libera comandos de arquivo na pasta); com `node` permitido e `rm` negado, o contrário. Por isso duas listas (`comandos_permitidos`, `comandos_negados`).
+- Real: `node --test` rodou e passou; `rm` foi recusado e o arquivo ficou.
+
+### Task 16 (`f9a3a8f`)
+
+- `stream-json --verbose` (a linha `result` não é a última). Fixture real em `testdata/claude_stream.jsonl`, sem caminho da home.
+- O Konsole fica vivo como processo enquanto a janela está aberta (medido): é como o James sabe se reaproveita.
+- Real: duas chamadas, uma janela só (a 2ª reaproveitou), mesma conversa (`--resume`): "Agora mude conta.js" foi entendido.
+- Uma mutação sobreviveu e mostrou um filtro redundante (evento de sistema não tem `message`): simplificado.
+
+### Task 17 (`10596ca`)
+
+- Haiku 5.5, conversa com a busca já feita, modos texto e voz, 2 rodadas por execução:
+  - lembrete imperativo no resultado ("ANTES de responder…"): **1/4** (instrução dentro de saída de ferramenta parece injeção de prompt; o modelo é treinado a desconfiar);
+  - regra 12 concreta sozinha ("NA MESMA resposta"): **4/8**;
+  - regra 12 concreta + lembrete informativo: **12/12** em três execuções.
+- Portão principal: 24/24.
