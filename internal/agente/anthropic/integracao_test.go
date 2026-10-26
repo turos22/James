@@ -216,3 +216,59 @@ func TestIntegracaoFerramentaComPensamentoDesligado(t *testing.T) {
 	}
 	t.Logf("RESULTADO DO PORTÃO: %d de %d pedidos viraram tool_use", acertos, len(pedidos))
 }
+
+// PORTÃO DO LEMBRETE DE LUGARES (spec 2026-10-15, D26). No aceite, o modelo
+// achou o .env em duas buscas e não guardou o caminho, apesar da regra 12. A
+// conversa abaixo já tem a busca feita, com o lembrete no resultado; o passo
+// seguinte tem que gravar em lugares.
+//
+//	JAMES_TESTE_ANTHROPIC=1 go test -tags integracao -count=1 -v -run LembreteDeLugares ./internal/agente/anthropic/
+func TestIntegracaoLembreteDeLugares(t *testing.T) {
+	if os.Getenv("JAMES_TESTE_ANTHROPIC") != "1" {
+		t.Skip("defina JAMES_TESTE_ANTHROPIC=1 para chamar a API de verdade")
+	}
+	bruto, err := os.ReadFile(filepath.Join("..", "..", "..", "prompts", "sistema.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pastaDaMemoria := t.TempDir()
+	if err := os.WriteFile(filepath.Join(pastaDaMemoria, "carro.md"), []byte("- O carro do Arthur é um Citroen C3 2020.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bloco, _ := memoria.NovoVault(pastaDaMemoria, 2000).Renderizar()
+	sistema := string(bruto) + "\n\n" + bloco
+
+	resultadoDaBusca := "/home/arthur/SI/Projetos/Athena(Go)/meu-app-ts/.env:3: CLAUDE_API_KEY=•••• (oculto, 106 caracteres)\n" +
+		"/home/arthur/SI/Projetos/Athena(Go)/meu-app-ts/.env.example:3: CLAUDE_API_KEY=\n" +
+		ferramentas.LembreteDeLugares
+	conversa := []agente.Mensagem{
+		{Papel: agente.PapelUsuario, Texto: "O meu .env tem a chave do Claude preenchida?"},
+		{Papel: agente.PapelModelo, Chamadas: []agente.ChamadaFerramenta{{ID: "toolu_01", Nome: "arquivos",
+			Args: map[string]any{"acao": "buscar", "caminho": "~", "conteudo": "CLAUDE_API_KEY", "incluir_ocultos": true}}}},
+		{Papel: agente.PapelFerramenta, Resultados: []agente.ResultadoFerramenta{{ID: "toolu_01", Nome: "arquivos", Saida: resultadoDaBusca}}},
+	}
+
+	provedor := Novo(chaveDoEnv(t), "claude-haiku-5-5")
+	decls := declaracoesReais(t)
+	for rodada := 1; rodada <= 2; rodada++ {
+		for _, modo := range []agente.Modo{agente.ModoTexto, agente.ModoVoz} {
+			ctx, cancelar := context.WithTimeout(context.Background(), 90*time.Second)
+			resp, err := provedor.Gerar(ctx, agente.Requisicao{Sistema: sistema, Mensagens: conversa, Declaracoes: decls, Modo: modo})
+			cancelar()
+			if err != nil {
+				t.Fatalf("rodada %d modo %v: %v", rodada, modo, err)
+			}
+			guardou := false
+			for _, c := range resp.Chamadas {
+				t.Logf("rodada %d modo %v: %s %v", rodada, modo, c.Nome, c.Args)
+				if a, _ := c.Args["assunto"].(string); c.Nome == "salvar_na_memoria" && a == "lugares" {
+					guardou = true
+				}
+			}
+			t.Logf("rodada %d modo %v: texto=%q", rodada, modo, resp.Texto)
+			if !guardou {
+				t.Errorf("rodada %d modo %v: não guardou o caminho em lugares", rodada, modo)
+			}
+		}
+	}
+}

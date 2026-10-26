@@ -123,7 +123,7 @@ func TestSystemPromptMandaCorrigirAMemoria(t *testing.T) {
 
 func TestSystemPromptEnsinaAGuardarLugares(t *testing.T) {
 	regra := regraDoPrompt(t, "LUGARES")
-	for _, trecho := range []string{"lugares", "mais de um passo", "anotei onde fica", "nunca o conteúdo", "substitua"} {
+	for _, trecho := range []string{"lugares", "arquivos buscar", "NA MESMA resposta", "anotei onde fica", "nunca o conteúdo", "substitua"} {
 		if !strings.Contains(regra, trecho) {
 			t.Errorf("a regra de lugares não diz %q:\n%s", trecho, regra)
 		}

@@ -1,6 +1,7 @@
 package ferramentas
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -87,5 +88,30 @@ func TestBuscarPeloIndiceMarcaOCorteIgualAVarredura(t *testing.T) {
 	saida, _ := buscarArquivos(raiz, opcoesBusca{Nome: "nota"})
 	if !strings.Contains(saida, "[busca cortada em 100 resultados: refine o pedido]") {
 		t.Errorf("sem a marca de corte:\n%s", saida[len(saida)-200:])
+	}
+}
+
+// Spec 2026-10-15, D26: o modelo ignorou a regra do prompt e não guardou onde
+// achou o .env; o lembrete vem no próprio resultado da busca.
+func TestBuscarComResultadoLembraDeGuardarOLugar(t *testing.T) {
+	raiz, a, _, _ := tresNotas(t)
+	indiceFalso(t, []string{a}, nil)
+	f := NovoArquivos(nil)
+
+	saida, err := f.Executar(context.Background(), map[string]any{"acao": "buscar", "caminho": raiz, "nome": "nota-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(saida, LembreteDeLugares) || !strings.Contains(LembreteDeLugares, "lugares") {
+		t.Errorf("sem o lembrete no fim:\n%s", saida)
+	}
+
+	saida, _ = f.Executar(context.Background(), map[string]any{"acao": "buscar", "caminho": raiz, "nome": "nao-existe-nada"})
+	if strings.Contains(saida, LembreteDeLugares) {
+		t.Errorf("busca vazia não tem o que guardar:\n%s", saida)
+	}
+	saida, _ = f.Executar(context.Background(), map[string]any{"acao": "listar", "caminho": raiz})
+	if strings.Contains(saida, LembreteDeLugares) {
+		t.Errorf("o lembrete é só da busca:\n%s", saida)
 	}
 }
