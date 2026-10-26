@@ -253,3 +253,13 @@ func TestLerPromptDoClaudeCode(t *testing.T) {
 		t.Errorf("arquivo ausente deveria dar vazio, veio %q", got)
 	}
 }
+
+func TestConstruirClaudeCodeLevaAsListasDeComandos(t *testing.T) {
+	c := construirClaudeCode(&config.Config{
+		ClaudeCodeComandosPermitidos: []string{"go"},
+		ClaudeCodeComandosNegados:    []string{"rm"},
+	}, "")
+	if len(c.Permitidos) != 1 || c.Permitidos[0] != "go" || len(c.Negados) != 1 || c.Negados[0] != "rm" {
+		t.Errorf("Permitidos=%v Negados=%v", c.Permitidos, c.Negados)
+	}
+}

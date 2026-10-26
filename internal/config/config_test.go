@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -452,5 +453,37 @@ func TestConfigDoRepositorioApontaOClaudeCodeParaOFedora(t *testing.T) {
 	}
 	if quer := filepath.Join(home, "SI", "Projetos", "james-workspace"); cfg.ClaudeCodeDiretorio != quer {
 		t.Errorf("diretorio = %q, queria %q", cfg.ClaudeCodeDiretorio, quer)
+	}
+}
+
+// Spec 2026-10-15, D24 (medido em 2026-10-26): sem lista, o Claude Code não
+// roda node; sem lista de negados, roda rm.
+func TestComandosDoClaudeCode(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "chave-de-teste")
+	t.Setenv("CLAUDE_API_KEY", "sk-ant-teste")
+	t.Setenv("DATABASE_URL", "postgres://x:y@localhost:5433/james")
+
+	cfg, err := Carregar(escreverToml(t, t.TempDir(), ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"go", "npm", "node", "pytest", "git status"} {
+		if !slices.Contains(cfg.ClaudeCodeComandosPermitidos, c) {
+			t.Errorf("default dos permitidos sem %q: %v", c, cfg.ClaudeCodeComandosPermitidos)
+		}
+	}
+	for _, c := range []string{"rm", "git push", "curl", "sudo"} {
+		if !slices.Contains(cfg.ClaudeCodeComandosNegados, c) {
+			t.Errorf("default dos negados sem %q: %v", c, cfg.ClaudeCodeComandosNegados)
+		}
+	}
+
+	conteudo := "[ferramentas.claude_code]\ncomandos_permitidos = [\"go\"]\ncomandos_negados = []\n"
+	cfg, err = Carregar(escreverToml(t, t.TempDir(), conteudo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.ClaudeCodeComandosPermitidos, []string{"go"}) || len(cfg.ClaudeCodeComandosNegados) != 0 {
+		t.Errorf("toml não respeitado: %v / %v", cfg.ClaudeCodeComandosPermitidos, cfg.ClaudeCodeComandosNegados)
 	}
 }

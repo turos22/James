@@ -103,6 +103,8 @@ func construirClaudeCode(cfg *config.Config, prompt string) *ferramentas.ClaudeC
 	c.Diretorio = cfg.ClaudeCodeDiretorio
 	c.Timeout = time.Duration(cfg.ClaudeCodeTimeoutSegundos) * time.Second
 	c.Prompt = prompt
+	c.Permitidos = cfg.ClaudeCodeComandosPermitidos
+	c.Negados = cfg.ClaudeCodeComandosNegados
 	return c
 }
 

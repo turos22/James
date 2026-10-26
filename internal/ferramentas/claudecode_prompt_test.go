@@ -71,3 +71,41 @@ func TestClaudeCodeCortaRespostaLonga(t *testing.T) {
 		t.Error("o corte partiu um caractere no meio")
 	}
 }
+
+// Spec 2026-10-15, D24.
+func TestClaudeCodeLevaAsListasDeComandos(t *testing.T) {
+	var recebidos []string
+	c := &ClaudeCode{
+		Diretorio:  "/padrao",
+		Permitidos: []string{"node", "git status"},
+		Negados:    []string{"rm"},
+		Executor: func(_ context.Context, _ string, args []string) ([]byte, error) {
+			recebidos = args
+			return []byte(`{"result":"ok","is_error":false}`), nil
+		},
+	}
+	if _, err := c.Executar(context.Background(), map[string]any{"instrucao": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	valor := func(flag string) string {
+		i := slices.Index(recebidos, flag)
+		if i < 0 || i+1 >= len(recebidos) {
+			return ""
+		}
+		return recebidos[i+1]
+	}
+	if v := valor("--allowedTools"); v != "Bash(node:*),Bash(git status:*)" {
+		t.Errorf("--allowedTools = %q", v)
+	}
+	if v := valor("--disallowedTools"); v != "Bash(rm:*)" {
+		t.Errorf("--disallowedTools = %q", v)
+	}
+
+	c.Permitidos, c.Negados = nil, nil
+	if _, err := c.Executar(context.Background(), map[string]any{"instrucao": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(recebidos, "--allowedTools") || slices.Contains(recebidos, "--disallowedTools") {
+		t.Errorf("lista vazia não deveria levar a flag: %v", recebidos)
+	}
+}

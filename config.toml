@@ -58,6 +58,11 @@ max_bytes_saida = 65536
 # pedido não diz qual (o parâmetro pasta escolhe outra). Aceita ~. No Windows,
 # use a variável JAMES_CLAUDE_CODE_DIRETORIO, que vence este valor.
 diretorio = "~/SI/Projetos/james-workspace"
+# Comandos que o Claude Code pode rodar sem perguntar, e os que nunca roda
+# (viram Bash(<cmd>:*)). Sem estas linhas valem os padrões abaixo. O modo
+# acceptEdits já roda rm/mv/cp dentro da pasta, por isso a lista de negados.
+# comandos_permitidos = ["go", "npm", "npx", "node", "pytest", "python", "python3", "cargo", "make", "git status", "git diff", "git log"]
+# comandos_negados = ["rm", "rmdir", "git push", "git reset", "git clean", "curl", "wget", "sudo"]
 timeout_segundos = 600
 
 [ferramentas.busca]

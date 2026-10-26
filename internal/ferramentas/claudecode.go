@@ -34,6 +34,11 @@ type ClaudeCode struct {
 	// 2026-10-15 D19). Vazio, a flag não vai.
 	Prompt string
 
+	// Permitidos e Negados viram --allowedTools/--disallowedTools como
+	// Bash(<cmd>:*) (spec 2026-10-15, D24).
+	Permitidos []string
+	Negados    []string
+
 	// mu protege sessoesIniciadas: sessões diferentes despacham em paralelo, e
 	// uma mesma sessão pode ter mais de uma chamada em voo.
 	mu               sync.Mutex
@@ -191,6 +196,12 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 	if c.Prompt != "" {
 		linha = append(linha, "--append-system-prompt", c.Prompt)
 	}
+	if len(c.Permitidos) > 0 {
+		linha = append(linha, "--allowedTools", regrasDeBash(c.Permitidos))
+	}
+	if len(c.Negados) > 0 {
+		linha = append(linha, "--disallowedTools", regrasDeBash(c.Negados))
+	}
 	bruto, err := c.Executor(ctxClaude, pasta, linha)
 	if errors.Is(ctxClaude.Err(), context.DeadlineExceeded) {
 		return "", fmt.Errorf("Claude Code excedeu o tempo limite de %s e foi encerrado", c.Timeout)
@@ -212,6 +223,16 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 		return "", fmt.Errorf("Claude Code reportou erro: %s", res.Result)
 	}
 	return cortarResposta(res.Result), nil
+}
+
+// regrasDeBash junta os comandos num valor só, separado por vírgula (medido:
+// "Bash(git status:*),Bash(node:*)" funciona, inclusive com espaço no comando).
+func regrasDeBash(comandos []string) string {
+	regras := make([]string, len(comandos))
+	for i, c := range comandos {
+		regras[i] = "Bash(" + c + ":*)"
+	}
+	return strings.Join(regras, ",")
 }
 
 // maxCaracteresDaResposta: a resposta vai inteira ao modelo, ao banco e à

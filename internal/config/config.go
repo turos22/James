@@ -47,6 +47,10 @@ type Config struct {
 	// impedir o serviço de subir.
 	ClaudeCodeDiretorio       string
 	ClaudeCodeTimeoutSegundos int
+	// Comandos que o Claude Code pode e não pode rodar (spec 2026-10-15, D24).
+	// Ausente no toml = o padrão; lista vazia = nenhum.
+	ClaudeCodeComandosPermitidos []string
+	ClaudeCodeComandosNegados    []string
 
 	BuscaTimeoutSegundos int
 	BuscaMaxResultados   int
@@ -87,8 +91,10 @@ type arquivoToml struct {
 			MaxBytesSaida   int `toml:"max_bytes_saida"`
 		} `toml:"terminal"`
 		ClaudeCode struct {
-			Diretorio       string `toml:"diretorio"`
-			TimeoutSegundos int    `toml:"timeout_segundos"`
+			Diretorio          string   `toml:"diretorio"`
+			TimeoutSegundos    int      `toml:"timeout_segundos"`
+			ComandosPermitidos []string `toml:"comandos_permitidos"`
+			ComandosNegados    []string `toml:"comandos_negados"`
 		} `toml:"claude_code"`
 		Busca struct {
 			TimeoutSegundos int `toml:"timeout_segundos"`
@@ -173,6 +179,9 @@ func Carregar(caminhoToml string) (*Config, error) {
 		ClaudeCodeDiretorio:       arq.Ferramentas.ClaudeCode.Diretorio,
 		ClaudeCodeTimeoutSegundos: intOuDefault(arq.Ferramentas.ClaudeCode.TimeoutSegundos, 600),
 
+		ClaudeCodeComandosPermitidos: listaOuDefault(arq.Ferramentas.ClaudeCode.ComandosPermitidos, comandosPermitidosPadrao),
+		ClaudeCodeComandosNegados:    listaOuDefault(arq.Ferramentas.ClaudeCode.ComandosNegados, comandosNegadosPadrao),
+
 		BuscaTimeoutSegundos: intOuDefault(arq.Ferramentas.Busca.TimeoutSegundos, 20),
 		BuscaMaxResultados:   intOuDefault(arq.Ferramentas.Busca.MaxResultados, 5),
 
@@ -226,6 +235,21 @@ func Carregar(caminhoToml string) (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// Medido em 2026-10-26: sem lista, o Claude Code recusa node; e o modo
+// acceptEdits já roda rm dentro da pasta, então os negados são necessários.
+var (
+	comandosPermitidosPadrao = []string{"go", "npm", "npx", "node", "pytest", "python", "python3", "cargo", "make", "git status", "git diff", "git log"}
+	comandosNegadosPadrao    = []string{"rm", "rmdir", "git push", "git reset", "git clean", "curl", "wget", "sudo"}
+)
+
+// listaOuDefault: nil (chave ausente no toml) é o padrão; lista vazia vale.
+func listaOuDefault(v, def []string) []string {
+	if v == nil {
+		return append([]string(nil), def...)
+	}
+	return v
 }
 
 // expandirTil troca "~" e "~/..." pela home. "~usuario" fica como está: o
