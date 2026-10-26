@@ -151,3 +151,21 @@ Ao vivo, com o Arthur:
 - Substituir e remover: livres, avisando.
 - Carro: vale o Citroen C3 2020.
 - Claude Code entra nesta spec: pasta por pedido; usos: programar nos projetos e pergunta difícil.
+
+## 10. Ajustes depois do primeiro aceite (2026-10-26)
+
+### 10.1 O que o aceite mostrou
+
+- **Travamento ao aprovar** (corrigido em `4f37ef0`): com o cartão aberto, "Nova sessão" e depois Aprovar travavam o James. A leitora do WebSocket repassava `nova_sessao`/`mensagem` por canal sem buffer ao laço parado no turno, travava, e o `aprovar` nunca era lido. Defeito antigo (fase 7A), reproduzido no navegador antes do conserto.
+- **`lugares` não foi gravado:** o modelo achou o `.env` em duas buscas e ignorou a regra 12.
+- **Claude Code não rodou o `node`:** no modo `-p`, `acceptEdits` libera edição, não comando; cada comando foi recusado por falta de aprovação.
+- **Busca de 4,9 s:** a busca em si leva 2 a 10 ms (refeita com os mesmos argumentos); o tempo foi do turno, com pensamento no modo texto. Nada a mudar.
+- **Aviso antes do Claude Code no turno digitado:** o modelo gera ("Pode levar alguns minutos"), mas a interface de texto só mostra a resposta final. Por voz ele é falado. Fora deste ajuste.
+
+### 10.2 Decisões do Arthur
+
+| # | Decisão |
+|---|---|
+| D24 | **Comandos de desenvolvimento liberados** para o Claude Code, por lista no `config.toml` (`[ferramentas.claude_code] comandos_permitidos`), virando `--allowedTools "Bash(<cmd>:*)"`. Padrão: `go`, `npm`, `npx`, `node`, `pytest`, `python`, `python3`, `cargo`, `make`, `git status`, `git diff`, `git log`. O resto continua recusado (`rm`, `curl`, `git push`…). Limite honesto: `node` e `python` executam qualquer código, então a lista não é uma cerca perfeita; o cartão de aprovação continua sendo o portão principal. |
+| D25 | **Janela ao vivo** do Claude Code. A chamada passa a usar `--output-format stream-json --verbose`; cada evento vira uma linha legível ("$ comando", "editou arquivo", texto do Claude) num log (`.executar/claude-code.log`, 0600, fora do git). Na primeira chamada o James abre uma janela do Konsole acompanhando o log; se a janela ainda estiver aberta, reaproveita. Cada chamada começa com um cabeçalho com a pasta, a instrução e o comando para continuar a mesma conversa à mão (`cd <pasta> && claude --resume <id>`). O James continua recebendo só o resultado final. Sem Konsole (ou no Windows), só o log. |
+| D26 | **Lembrete no resultado da busca:** quando `arquivos buscar` acha algo, o resultado termina com uma linha pedindo para guardar o caminho em `lugares` se for usar de novo. Medido com o modelo real (conversa com a busca já feita) antes de fechar. |

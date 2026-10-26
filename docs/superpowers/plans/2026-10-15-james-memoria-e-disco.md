@@ -266,6 +266,33 @@ Só o Arthur (voz, cartão, Claude Code pela assinatura dele). Reiniciar o james
 
 ---
 
+## Fatia 6: ajustes do primeiro aceite (spec, seção 10)
+
+### Task 15: comandos de desenvolvimento liberados (D24)
+
+- **Arquivos:** `internal/config/config.go`, `config_test.go`, `config.toml`, `claudecode.go`, `claudecode_test.go`, `cmd/jamesd/ferramentas.go`.
+- **Testes:** default da lista; lista do toml; `MontarArgs` leva `--allowedTools` com `Bash(<cmd>:*)` para cada um (e nada quando a lista é vazia); `construirClaudeCode` repassa a lista.
+- **Verificação real** (`JAMES_TESTE_CLAUDE_CODE=1`): pedir para criar um teste em JavaScript e rodar `node --test`; a resposta tem que trazer o resultado do teste, e um `rm` pedido na mesma instrução tem que ser recusado.
+
+### Task 16: janela ao vivo (D25)
+
+- **Arquivos:** `claudecode.go`, `claudecode_aovivo.go` (novo), testes, `cmd/jamesd/ferramentas.go`, `config.toml`.
+- **Antes:** capturar uma saída real de `stream-json` (fixture em `testdata/`, sem segredo) e desenhar o parser em cima dela.
+- **Testes:** parser do stream (acha o `result` final; aceita também o JSON único antigo); `linhaLegivel` por tipo de evento; cabeçalho com pasta, instrução e `claude --resume <id>`; log com permissão 0600; janela aberta só se não houver uma viva (executor de janela injetável); sem terminal configurado, só o log.
+- **Verificação real:** abrir a janela, rodar duas chamadas e ver a segunda aparecer na mesma janela.
+
+### Task 17: lembrete de lugares na busca (D26)
+
+- **Arquivos:** `arquivos.go` (ou `arquivos_leitura.go`), testes, `integracao_test.go`.
+- **Testes:** busca com resultado termina com o lembrete; busca vazia não.
+- **Portão:** conversa com a busca já feita (resultado com o lembrete) → o modelo chama `salvar_na_memoria` com assunto `lugares`. Duas rodadas.
+
+### Task 13 (de novo): aceite ao vivo dos itens que faltaram
+
+- Itens 2, 4, 5 e 7 do aceite, mais a janela ao vivo.
+
+---
+
 ## Fora deste plano
 
 - Escalonamento automático de modelo (spec à parte).
