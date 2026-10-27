@@ -420,3 +420,21 @@ Só o Arthur (voz, cartão, Claude Code pela assinatura dele). Reiniciar o james
   - regra 12 concreta sozinha ("NA MESMA resposta"): **4/8**;
   - regra 12 concreta + lembrete informativo: **12/12** em três execuções.
 - Portão principal: 24/24.
+
+### Reaceite (2026-10-27)
+
+- Lugares: gravado no 3º pedido (revelar aprovado); nos dois primeiros, com o revelar negado, respondeu o caminho sem anotar. Nota existe agora.
+- Travamento ao aprovar: corrigido, visto ao vivo.
+- Claude Code: rodou e corrigiu o teste com `node --test`.
+- Voz: o pedido foi digitado; teste por voz ainda pendente.
+- Primeiro turno: 101.782 tokens de entrada (buscas por conteúdo na home de 24 KB cada).
+- **Erro meu:** uma consulta ao Postgres imprimiu o começo da resposta com a chave real revelada. A partir daí, toda consulta filtra conteúdo com `sk-`. Recomendado ao Arthur rotacionar a chave.
+- Pedido do Arthur: o CLI de verdade, reaproveitado (D27, D28).
+
+### Task 18: Claude Code interativo (`2777b7e`)
+
+- Spike: CLI no `tmux`; `Stop` com `last_assistant_message` e o mesmo `session_id`; segunda instrução na mesma sessão; três linhas coladas com `paste-buffer -p` viram uma mensagem.
+- `claudecode_interativo.go`: sessão `james-cc-<hash>` por pasta; `--settings` com hooks `Stop` e `UserPromptSubmit` gravando em `.executar/claude-code/<sessão>.jsonl`; espera pronto (tela de confiança fica com o Arthur) e livre; cola; espera o `Stop`. `--resume` quando a conversa já existe (`~/.claude/projects/*/<id>.jsonl`).
+- Testes com `tmux` falso; 7 mutações, todas pegas (o código veio antes do teste ver vermelho; as mutações são a prova).
+- Real (`JAMES_TESTE_CLAUDE_CODE=1`): duas chamadas, uma sessão, respostas "5" e "100", 17 s e 8 s.
+- Tropeço: a ajuda do teste para a tela de confiança apertava as teclas cedo demais; e um `tmux kill-server` meu foi barrado (derrubaria sessões do Arthur) — desnecessário, o `t.Cleanup` encerra só a sessão do teste.
