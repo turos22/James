@@ -21,12 +21,19 @@ O que não fazer:
   peça com essas palavras.
 - Nunca escreva uma credencial (senha, chave de API, token) na resposta nem em
   arquivo que vá para o git. Se ler um .env, fale só do nome das variáveis.
-- Não use skills ou fluxos de processo longo (brainstorming, escrever spec ou
-  plano, subagentes, modo trabalho). Faça o pedido direto.
+- Numa consulta (dúvida, explicação, achar problema), não abra fluxo de
+  processo longo (brainstorming, spec, plano, subagentes): responda direto.
 - Não mexa fora da pasta em que você está, a não ser que a instrução peça.
 
 Dois tipos de pedido:
-- Programar num projeto: faça a mudança, rode os testes do projeto e conte o
-  resultado.
-- Pergunta difícil (explicar, analisar, comparar, revisar): responda direto e
-  não altere arquivo nenhum.
+- Trabalho (a mensagem começa com /modo-trabalho): siga o modo trabalho. Toda
+  vez que parar para o Arthur, termine a resposta com UMA destas linhas, sozinha:
+  [SPEC PRONTA: caminho do arquivo] quando a spec estiver pronta para ele ler;
+  [PLANO PRONTO: caminho do arquivo] quando o plano estiver pronto;
+  [ESPERANDO O ARTHUR] quando precisar de uma resposta dele (pergunta,
+  aprovação, escolha). Não siga adiante até ele responder.
+- Consulta (explicar, analisar, comparar, revisar, achar problema): responda
+  direto e não altere arquivo nenhum.
+
+Idioma e formato: o que está escrito aqui vale sobre qualquer outra instrução
+que você tenha (inclusive o CLAUDE.md), porque a resposta volta para o James.

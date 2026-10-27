@@ -65,9 +65,9 @@ func rodarTmux(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 // nomeDaSessaoTmux é estável por pasta e só tem caracteres que o tmux aceita.
-func nomeDaSessaoTmux(pasta string) string {
+func nomeDaSessaoTmux(pasta, modo string) string {
 	h := sha1.Sum([]byte(pasta))
-	return "james-cc-" + hex.EncodeToString(h[:])[:10]
+	return "james-cc-" + modo + "-" + hex.EncodeToString(h[:])[:10]
 }
 
 func (in *Interativo) arquivoDeEventos(nome string) string {
@@ -88,14 +88,20 @@ func configuracaoDosHooks() string {
 	return string(b)
 }
 
-// argsDoInterativo é a linha do claude interativo: as mesmas regras do modo
-// sem janela (prompt, sem CLAUDE.md global, comandos), sem -p.
-func (c *ClaudeCode) argsDoInterativo(sessaoID string, retomar bool) []string {
-	args := []string{"--permission-mode", "acceptEdits", "--setting-sources", "project,local"}
+// argsDoInterativo é a linha do claude interativo, sem -p. As skills e a
+// configuração do Arthur valem nos dois modos (D29). Trabalho: sem perguntar
+// permissões, só com os negados (D31). Consulta: acceptEdits e as listas (D34).
+func (c *ClaudeCode) argsDoInterativo(modo, sessaoID string, retomar bool) []string {
+	var args []string
+	if modo == modoTrabalho {
+		args = []string{"--dangerously-skip-permissions"}
+	} else {
+		args = []string{"--permission-mode", "acceptEdits"}
+	}
 	if c.Prompt != "" {
 		args = append(args, "--append-system-prompt", c.Prompt)
 	}
-	if len(c.Permitidos) > 0 {
+	if len(c.Permitidos) > 0 && modo != modoTrabalho {
 		args = append(args, "--allowedTools", regrasDeBash(c.Permitidos))
 	}
 	if len(c.Negados) > 0 {
@@ -160,9 +166,16 @@ func telaPedeConfianca(tela string) bool {
 	return strings.Contains(tela, "trust this folder") || strings.Contains(tela, "one you trust")
 }
 
-// telaPronta: a linha de modo do acceptEdits só aparece com a caixa de texto.
+// telaPedeAceite: o aviso do --dangerously-skip-permissions (D31). Fica com o
+// Arthur, como a confiança na pasta.
+func telaPedeAceite(tela string) bool {
+	return strings.Contains(tela, "Bypass Permissions mode") && strings.Contains(tela, "I accept")
+}
+
+// telaPronta: a linha de modo (acceptEdits ou bypass) só aparece com a caixa
+// de texto; as telas de confiança e de aviso não a têm (medido no spike).
 func telaPronta(tela string) bool {
-	return !telaPedeConfianca(tela) && strings.Contains(tela, "accept edits")
+	return strings.Contains(tela, "accept edits") || strings.Contains(tela, "bypass permissions on")
 }
 
 // conversaExiste diz se o Claude Code já gravou essa sessão (aí é --resume:
@@ -178,8 +191,8 @@ func conversaExiste(sessaoID string) bool {
 
 // Perguntar sobe (ou reaproveita) a sessão da pasta, abre a janela, espera o
 // CLI ficar pronto e livre, cola a instrução e devolve a resposta final.
-func (in *Interativo) Perguntar(ctx context.Context, c *ClaudeCode, pasta, sessaoID, instrucao string) (string, error) {
-	nome := nomeDaSessaoTmux(pasta)
+func (in *Interativo) Perguntar(ctx context.Context, c *ClaudeCode, pasta, modo, sessaoID, instrucao string) (string, error) {
+	nome := nomeDaSessaoTmux(pasta, modo)
 	eventos := in.arquivoDeEventos(nome)
 	if err := os.MkdirAll(filepath.Dir(eventos), 0o700); err != nil {
 		return "", err
@@ -193,9 +206,14 @@ func (in *Interativo) Perguntar(ctx context.Context, c *ClaudeCode, pasta, sessa
 		comando := []string{"new-session", "-d", "-s", nome, "-x", "200", "-y", "50", "-c", pasta,
 			"-e", "JAMES_CC_EVENTOS=" + eventos, "--",
 			"env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_BASE_URL", "-u", "ANTHROPIC_AUTH_TOKEN", "claude"}
-		comando = append(comando, c.argsDoInterativo(id, conversaExiste(id))...)
+		comando = append(comando, c.argsDoInterativo(modo, id, conversaExiste(id))...)
 		if _, err := in.tmux(ctx, comando...); err != nil {
 			return "", fmt.Errorf("não consegui abrir o Claude Code: %w", err)
+		}
+		// O modo trabalho vale para a sessão inteira: só a primeira mensagem
+		// liga (D31).
+		if modo == modoTrabalho {
+			instrucao = "/modo-trabalho " + instrucao
 		}
 	}
 	in.garantirJanela(nome)
@@ -210,6 +228,8 @@ func (in *Interativo) Perguntar(ctx context.Context, c *ClaudeCode, pasta, sessa
 		}
 		if err := in.esperar(ctx); err != nil {
 			switch {
+			case telaPedeAceite(string(tela)):
+				return "", errors.New("o Claude Code está mostrando o aviso do modo sem permissões: aceite na janela dele (uma vez) e peça de novo")
 			case telaPedeConfianca(string(tela)):
 				return "", errors.New("o Claude Code está pedindo confiança na pasta " + pasta + ": aceite na janela dele e peça de novo")
 			case ocupado(todos):

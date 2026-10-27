@@ -132,7 +132,8 @@ func TestSystemPromptEnsinaAGuardarLugares(t *testing.T) {
 
 func TestSystemPromptDizQuandoChamarOClaudeCode(t *testing.T) {
 	regra := regraDoPrompt(t, "CLAUDE CODE")
-	for _, trecho := range []string{"perguntar_ao_claude_code", "programar", "pergunta difícil", "não vê esta conversa", "pasta", "alguns minutos"} {
+	for _, trecho := range []string{"perguntar_ao_claude_code", "programar", "pergunta difícil", "não vê esta conversa", "pasta", "alguns minutos",
+		"modo trabalho", "modo consulta", "[SPEC PRONTA:", "[PLANO PRONTO:", "NUNCA leia a spec nem o plano", "[ESPERANDO O ARTHUR]", "mesma pasta, modo trabalho"} {
 		if !strings.Contains(regra, trecho) {
 			t.Errorf("a regra do Claude Code não diz %q:\n%s", trecho, regra)
 		}

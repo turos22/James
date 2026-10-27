@@ -16,11 +16,11 @@ import (
 // Arthur vendo o CLI de verdade e o James reaproveitando a sessão aberta.
 
 func TestNomeDaSessaoTmuxPorPasta(t *testing.T) {
-	a := nomeDaSessaoTmux("/p/a")
+	a := nomeDaSessaoTmux("/p/a", "consulta")
 	if !strings.HasPrefix(a, "james-cc-") || strings.ContainsAny(a, "/.: ") {
 		t.Errorf("nome inválido para o tmux: %q", a)
 	}
-	if a != nomeDaSessaoTmux("/p/a") || a == nomeDaSessaoTmux("/p/b") {
+	if a != nomeDaSessaoTmux("/p/a", "consulta") || a == nomeDaSessaoTmux("/p/b", "consulta") {
 		t.Error("o nome tem que ser estável por pasta e diferente entre pastas")
 	}
 }
@@ -88,9 +88,9 @@ func TestEstadoDaTela(t *testing.T) {
 
 func TestArgsDoInterativo(t *testing.T) {
 	c := &ClaudeCode{Prompt: "p", Permitidos: []string{"node"}, Negados: []string{"rm"}}
-	args := c.argsDoInterativo("id-1", false)
+	args := c.argsDoInterativo("consulta", "id-1", false)
 	for _, quer := range [][2]string{
-		{"--permission-mode", "acceptEdits"}, {"--setting-sources", "project,local"},
+		{"--permission-mode", "acceptEdits"},
 		{"--append-system-prompt", "p"}, {"--allowedTools", "Bash(node:*)"},
 		{"--disallowedTools", "Bash(rm:*)"}, {"--session-id", "id-1"},
 	} {
@@ -105,7 +105,7 @@ func TestArgsDoInterativo(t *testing.T) {
 	if i := slices.Index(args, "--settings"); i < 0 || !strings.Contains(args[i+1], "Stop") {
 		t.Errorf("sem os hooks: %v", args)
 	}
-	if args := c.argsDoInterativo("id-1", true); !slices.Contains(args, "--resume") || slices.Contains(args, "--session-id") {
+	if args := c.argsDoInterativo("consulta", "id-1", true); !slices.Contains(args, "--resume") || slices.Contains(args, "--session-id") {
 		t.Errorf("retomar deveria usar --resume: %v", args)
 	}
 }
@@ -181,7 +181,7 @@ func TestInterativoSobeColaEDevolveAResposta(t *testing.T) {
 	in, aberturas := interativoDeTeste(t, f)
 	c := &ClaudeCode{Prompt: "p"}
 
-	resposta, err := in.Perguntar(context.Background(), c, "/p/proj", "id-1", "linha 1\nlinha 2")
+	resposta, err := in.Perguntar(context.Background(), c, "/p/proj", "consulta", "id-1", "linha 1\nlinha 2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestInterativoSobeColaEDevolveAResposta(t *testing.T) {
 	// Segunda chamada: a sessão está viva, reaproveita (sem new-session nova).
 	f.resposta = "Agora imprime 100."
 	antes := len(f.comandos)
-	resposta, err = in.Perguntar(context.Background(), c, "/p/proj", "id-1", "muda para 10*10")
+	resposta, err = in.Perguntar(context.Background(), c, "/p/proj", "consulta", "id-1", "muda para 10*10")
 	if err != nil || resposta != "Agora imprime 100." {
 		t.Fatalf("2ª: %q %v", resposta, err)
 	}
@@ -232,7 +232,7 @@ func TestInterativoEsperaAConfiancaENaoResponde(t *testing.T) {
 	ctx, cancelar := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancelar()
 
-	_, err := in.Perguntar(ctx, &ClaudeCode{}, "/p/nova", "id-2", "x")
+	_, err := in.Perguntar(ctx, &ClaudeCode{}, "/p/nova", "consulta", "id-2", "x")
 	if err == nil || !strings.Contains(err.Error(), "confiança") {
 		t.Errorf("erro = %v, queria o pedido para aceitar a confiança na janela", err)
 	}
@@ -246,7 +246,7 @@ func TestInterativoEsperaAConfiancaENaoResponde(t *testing.T) {
 func TestInterativoEsperaFicarLivre(t *testing.T) {
 	f := &tmuxFalso{vivas: map[string]bool{}, tela: "❯ \n ⏵⏵ accept edits on", resposta: "ok"}
 	in, _ := interativoDeTeste(t, f)
-	nome := nomeDaSessaoTmux("/p/ocupada")
+	nome := nomeDaSessaoTmux("/p/ocupada", "consulta")
 	f.vivas[nome] = true
 	eventos := in.arquivoDeEventos(nome)
 	os.MkdirAll(filepath.Dir(eventos), 0o755)
@@ -255,7 +255,7 @@ func TestInterativoEsperaFicarLivre(t *testing.T) {
 
 	ctx, cancelar := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancelar()
-	if _, err := in.Perguntar(ctx, &ClaudeCode{}, "/p/ocupada", "id-3", "x"); err == nil || !strings.Contains(err.Error(), "ocupado") {
+	if _, err := in.Perguntar(ctx, &ClaudeCode{}, "/p/ocupada", "consulta", "id-3", "x"); err == nil || !strings.Contains(err.Error(), "ocupado") {
 		t.Errorf("erro = %v, queria esperar o Claude Code ficar livre", err)
 	}
 	if len(f.colado) != 0 {

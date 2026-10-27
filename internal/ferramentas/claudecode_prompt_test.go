@@ -11,15 +11,6 @@ import (
 
 // Spec 2026-10-15 memória e disco, D19, D20 e D22.
 
-func TestMontarArgsTiraOClaudeMDGlobal(t *testing.T) {
-	// Medido na Task 0: com project,local o ~/.claude/CLAUDE.md do Arthur sai e
-	// a assinatura continua funcionando.
-	args := MontarArgs("faz X", "", false)
-	i := slices.Index(args, "--setting-sources")
-	if i < 0 || i+1 >= len(args) || args[i+1] != "project,local" {
-		t.Errorf("args = %v, queria --setting-sources project,local", args)
-	}
-}
 
 func executarComPrompt(t *testing.T, prompt, resultado string) ([]string, string) {
 	t.Helper()

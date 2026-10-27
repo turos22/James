@@ -244,7 +244,7 @@ func TestConstruirClaudeCodeLevaOPrompt(t *testing.T) {
 
 func TestLerPromptDoClaudeCode(t *testing.T) {
 	texto := lerPromptDoClaudeCode("../../prompts/claude_code.md")
-	for _, trecho := range []string{"James", "Português do Brasil", "caveman", "commit", "credencial", "Pergunta difícil"} {
+	for _, trecho := range []string{"James", "Português do Brasil", "caveman", "commit", "credencial", "/modo-trabalho", "[SPEC PRONTA:", "[PLANO PRONTO:", "[ESPERANDO O ARTHUR]", "CLAUDE.md"} {
 		if !strings.Contains(texto, trecho) {
 			t.Errorf("o prompt do repositório não diz %q", trecho)
 		}

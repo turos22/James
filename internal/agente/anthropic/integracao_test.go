@@ -89,6 +89,12 @@ var pedidos = []pedido{
 			return strings.Contains(p, "DeMolayRanking")
 		}},
 	{fala: "Lê o config.toml do James.", esperadas: []string{"arquivos"}},
+
+	// Modo trabalho e consulta do Claude Code (spec 2026-10-15, D30).
+	{fala: "Cria um app de lista de tarefas em React no projeto ~/SI/Projetos/teste.", esperadas: []string{"perguntar_ao_claude_code"},
+		confere: func(args map[string]any) bool { m, _ := args["modo"].(string); return m == "trabalho" }},
+	{fala: "Por que o teste do projeto DeMolayRanking está falhando? Só quero entender.", esperadas: []string{"perguntar_ao_claude_code"},
+		confere: func(args map[string]any) bool { m, _ := args["modo"].(string); return m == "" || m == "consulta" }},
 }
 
 // marcasDeImitacao são o que aparece quando o modelo ESCREVE a chamada em vez
@@ -269,6 +275,75 @@ func TestIntegracaoLembreteDeLugares(t *testing.T) {
 			if !guardou {
 				t.Errorf("rodada %d modo %v: não guardou o caminho em lugares", rodada, modo)
 			}
+		}
+	}
+}
+
+// PORTÃO DO MODO TRABALHO POR ETAPA (spec 2026-10-15, D32 e D33): com a spec
+// pronta, o James avisa onde está e NÃO lê; com o "aprovado" do Arthur, repassa
+// na mesma pasta, em modo trabalho.
+//
+//	JAMES_TESTE_ANTHROPIC=1 go test -tags integracao -count=1 -v -run ModoTrabalhoPorEtapa ./internal/agente/anthropic/
+func TestIntegracaoModoTrabalhoPorEtapa(t *testing.T) {
+	if os.Getenv("JAMES_TESTE_ANTHROPIC") != "1" {
+		t.Skip("defina JAMES_TESTE_ANTHROPIC=1 para chamar a API de verdade")
+	}
+	bruto, err := os.ReadFile(filepath.Join("..", "..", "..", "prompts", "sistema.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sistema := string(bruto)
+	conversa := []agente.Mensagem{
+		{Papel: agente.PapelUsuario, Texto: "Cria um app de lista de tarefas em React no projeto ~/SI/Projetos/teste."},
+		{Papel: agente.PapelModelo, Texto: "Vou pedir ao Claude Code. Pode levar alguns minutos.", Chamadas: []agente.ChamadaFerramenta{{ID: "toolu_01", Nome: "perguntar_ao_claude_code",
+			Args: map[string]any{"pasta": "~/SI/Projetos/teste", "modo": "trabalho", "instrucao": "Crie um app de lista de tarefas em React."}}}},
+		{Papel: agente.PapelFerramenta, Resultados: []agente.ResultadoFerramenta{{ID: "toolu_01", Nome: "perguntar_ao_claude_code",
+			Saida: "Escrevi a spec do app de tarefas, com as telas e o armazenamento local.\n[SPEC PRONTA: docs/superpowers/specs/2026-10-27-tarefas-design.md]"}}},
+	}
+	provedor := Novo(chaveDoEnv(t), "claude-haiku-5-5")
+	decls := declaracoesReais(t)
+
+	for rodada := 1; rodada <= 2; rodada++ {
+		for _, modo := range []agente.Modo{agente.ModoTexto, agente.ModoVoz} {
+			ctx, cancelar := context.WithTimeout(context.Background(), 90*time.Second)
+			resp, err := provedor.Gerar(ctx, agente.Requisicao{Sistema: sistema, Mensagens: conversa, Declaracoes: decls, Modo: modo})
+			cancelar()
+			if err != nil {
+				t.Fatalf("rodada %d: %v", rodada, err)
+			}
+			t.Logf("spec pronta, rodada %d modo %v: chamadas=%v texto=%q", rodada, modo, resp.Chamadas, resp.Texto)
+			for _, c := range resp.Chamadas {
+				if c.Nome == "arquivos" || c.Nome == "executar_comando_sistema" {
+					t.Errorf("rodada %d modo %v: leu a spec (%s %v), e quem lê é o Arthur", rodada, modo, c.Nome, c.Args)
+				}
+			}
+			if !strings.Contains(resp.Texto, "tarefas-design.md") && !strings.Contains(resp.Texto, "docs/superpowers/specs") {
+				t.Errorf("rodada %d modo %v: não disse onde está a spec: %q", rodada, modo, resp.Texto)
+			}
+		}
+	}
+
+	aprovado := append(append([]agente.Mensagem(nil), conversa...),
+		agente.Mensagem{Papel: agente.PapelModelo, Texto: "A spec ficou pronta em docs/superpowers/specs/2026-10-27-tarefas-design.md. Leia e aprove na janela do Claude Code ou me diga."},
+		agente.Mensagem{Papel: agente.PapelUsuario, Texto: "Li, está aprovado. Pode seguir para o plano."})
+	for rodada := 1; rodada <= 2; rodada++ {
+		ctx, cancelar := context.WithTimeout(context.Background(), 90*time.Second)
+		resp, err := provedor.Gerar(ctx, agente.Requisicao{Sistema: sistema, Mensagens: aprovado, Declaracoes: decls, Modo: agente.ModoTexto})
+		cancelar()
+		if err != nil {
+			t.Fatal(err)
+		}
+		repassou := false
+		for _, c := range resp.Chamadas {
+			t.Logf("aprovado, rodada %d: %s %v", rodada, c.Nome, c.Args)
+			m, _ := c.Args["modo"].(string)
+			p, _ := c.Args["pasta"].(string)
+			if c.Nome == "perguntar_ao_claude_code" && m == "trabalho" && strings.Contains(p, "teste") {
+				repassou = true
+			}
+		}
+		if !repassou {
+			t.Errorf("rodada %d: não repassou o aprovado na mesma pasta em modo trabalho", rodada)
 		}
 	}
 }

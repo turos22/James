@@ -132,6 +132,8 @@ func (c *ClaudeCode) Declaracao() Declaracao {
 		Parametros: map[string]Parametro{
 			"instrucao": {Tipo: "string", Descricao: "instrução ou mensagem pro Claude Code"},
 			"pasta":     {Tipo: "string", Descricao: "pasta do projeto, absoluta ou começando por ~; sem ela, a pasta de trabalho padrão"},
+			"modo": {Tipo: "string", Descricao: "'trabalho' para criar ou melhorar código ou projeto (roda sem pedir permissões, no /modo-trabalho, " +
+				"e para quando a spec ou o plano ficam prontos para o Arthur ler); 'consulta' (padrão) para dúvida, explicação ou achar problema em código"},
 		},
 		Obrigatorios: []string{"instrucao"},
 	}
@@ -155,6 +157,9 @@ func (c *ClaudeCode) Nivel() Nivel { return NivelPerigoso }
 // não há nada a aprovar e o Executar devolve o erro sem rodar nada. Sem pasta,
 // continua sempre.
 func (c *ClaudeCode) ConfirmacaoNecessaria(args map[string]any) bool {
+	if _, err := modoDoPedido(args); err != nil {
+		return false
+	}
 	if bruta, _ := args["pasta"].(string); strings.TrimSpace(bruta) == "" {
 		return true
 	}
@@ -172,7 +177,37 @@ func (c *ClaudeCode) DescricaoDaConfirmacao(args map[string]any) string {
 	if r := []rune(instrucao); len(r) > larguraDaInstrucaoNoCartao {
 		instrucao = string(r[:larguraDaInstrucaoNoCartao]) + "…"
 	}
+	if modo, _ := modoDoPedido(args); modo == modoTrabalho {
+		return "pedir ao Claude Code (modo trabalho, sem pedir permissões), em " + pasta + ": " + instrucao
+	}
 	return "pedir ao Claude Code, em " + pasta + ": " + instrucao
+}
+
+const (
+	modoTrabalho = "trabalho"
+	modoConsulta = "consulta"
+)
+
+// modoDoPedido (spec 2026-10-15, D30): trabalho para criar ou melhorar código
+// ou projeto; consulta (o padrão) para dúvida ou achar problema.
+func modoDoPedido(args map[string]any) (string, error) {
+	modo, _ := args["modo"].(string)
+	switch modo {
+	case "", modoConsulta:
+		return modoConsulta, nil
+	case modoTrabalho:
+		return modoTrabalho, nil
+	}
+	return "", fmt.Errorf("modo %q desconhecido: use trabalho ou consulta", modo)
+}
+
+// idDaSessaoNoModo separa a conversa do trabalho da consulta na mesma pasta.
+// A consulta mantém o id de antes, para as conversas já abertas continuarem.
+func idDaSessaoNoModo(sessaoJames, pasta, modo string) string {
+	if modo == modoTrabalho {
+		return idDaSessao(sessaoJames, pasta+"\x00"+modoTrabalho)
+	}
+	return idDaSessao(sessaoJames, pasta)
 }
 
 const larguraDaInstrucaoNoCartao = 300
@@ -216,6 +251,13 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 	if err != nil {
 		return "", err
 	}
+	modo, err := modoDoPedido(args)
+	if err != nil {
+		return "", err
+	}
+	if modo == modoTrabalho && c.Interativo == nil {
+		return "", errors.New("o modo trabalho precisa da janela do Claude Code (tmux e Konsole), que não está disponível aqui")
+	}
 
 	ctxClaude := ctx
 	if c.Timeout > 0 {
@@ -224,7 +266,7 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 		defer cancelar()
 	}
 
-	sessaoID := idDaSessao(SessaoDo(ctx), pasta)
+	sessaoID := idDaSessaoNoModo(SessaoDo(ctx), pasta, modo)
 	linha := MontarArgs(instrucao, sessaoID, c.jaIniciou(sessaoID))
 	if c.Prompt != "" {
 		linha = append(linha, "--append-system-prompt", c.Prompt)
@@ -236,7 +278,7 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 		linha = append(linha, "--disallowedTools", regrasDeBash(c.Negados))
 	}
 	if c.Interativo != nil {
-		resposta, err := c.Interativo.Perguntar(ctxClaude, c, pasta, sessaoID, instrucao)
+		resposta, err := c.Interativo.Perguntar(ctxClaude, c, pasta, modo, sessaoID, instrucao)
 		if err != nil {
 			return "", err
 		}
@@ -337,11 +379,6 @@ func MontarArgs(instrucao, sessaoID string, retomar bool) []string {
 		// --verbose é obrigatório com ele no modo -p.
 		"--output-format", "stream-json", "--verbose",
 		"--permission-mode", "acceptEdits",
-		// Sem "user": o ~/.claude/CLAUDE.md do Arthur (caveman, skills, modo
-		// trabalho) é para conversar com ele, não para responder ao James.
-		// Medido em 2026-10-16: com project,local ele sai e a assinatura
-		// continua funcionando. O CLAUDE.md do projeto da pasta continua valendo.
-		"--setting-sources", "project,local",
 	}
 	if sessaoID == "" {
 		return args

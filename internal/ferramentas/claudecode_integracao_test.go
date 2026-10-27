@@ -100,7 +100,7 @@ func TestClaudeCodeInterativoDeVerdade(t *testing.T) {
 	}
 	in.abrir = func([]string) (func() bool, error) { return func() bool { return true }, nil }
 	pasta := t.TempDir()
-	nome := nomeDaSessaoTmux(pasta)
+	nome := nomeDaSessaoTmux(pasta, "consulta")
 	t.Cleanup(func() { _, _ = rodarTmux(context.Background(), "kill-session", "-t", nome) })
 
 	pronto := make(chan struct{})
