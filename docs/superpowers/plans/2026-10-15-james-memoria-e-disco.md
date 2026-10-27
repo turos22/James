@@ -438,3 +438,12 @@ Só o Arthur (voz, cartão, Claude Code pela assinatura dele). Reiniciar o james
 - Testes com `tmux` falso; 7 mutações, todas pegas (o código veio antes do teste ver vermelho; as mutações são a prova).
 - Real (`JAMES_TESTE_CLAUDE_CODE=1`): duas chamadas, uma sessão, respostas "5" e "100", 17 s e 8 s.
 - Tropeço: a ajuda do teste para a tela de confiança apertava as teclas cedo demais; e um `tmux kill-server` meu foi barrado (derrubaria sessões do Arthur) — desnecessário, o `t.Cleanup` encerra só a sessão do teste.
+
+### Task 19: modo trabalho e modo consulta (`d2f697a`)
+
+- `superpowers@claude-plugins-official` 7.0.0 instalado (OK do Arthur): o `/modo-trabalho` depende de `brainstorming`, `writing-plans`, `test-driven-development` e `verification-before-completion`, que não existiam no Fedora.
+- Spike: `--dangerously-skip-permissions` no interativo mostra um aviso de responsabilidade na primeira vez. Não aceito por mim (persiste na configuração do Arthur): fica com ele, como a confiança da pasta.
+- Código: `modo` (trabalho/consulta), cartão com o modo, sessão do tmux e conversa por pasta e modo, `/modo-trabalho` na 1ª mensagem, sai `--setting-sources`, aviso do bypass espera o Arthur, trabalho sem janela recusa. 8 mutações: 7 pegas, 1 mostrou redundância em `telaPronta` (simplificada).
+- Prompts: marcadores `[SPEC PRONTA]`, `[PLANO PRONTO]`, `[ESPERANDO O ARTHUR]`; regra 8 do James com o modo, o aviso por etapa, "NUNCA leia a spec nem o plano" e o repasse.
+- Portões (Haiku 5.5): principal 26/26 (criar app → trabalho; "por que falha" → consulta); por etapa 2 rodadas: avisou onde está a spec sem ler, repassou o "aprovado" em modo trabalho.
+- **Pendente ao vivo:** o Arthur aceitar o aviso do modo sem permissões na janela; depois disso conferir se `--disallowedTools` (rm, git push…) vale com as permissões puladas, e um ciclo real de spec → plano.
