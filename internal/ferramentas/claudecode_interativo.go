@@ -1,0 +1,278 @@
+package ferramentas
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Claude Code interativo (spec 2026-10-15, D27 e D28): o CLI de verdade roda
+// dentro do tmux, uma sessão por pasta, e um Konsole fica preso nela. O Arthur
+// vê e pode digitar; o James cola a instrução e espera o hook Stop do próprio
+// Claude Code, que traz a resposta final. Com a sessão aberta, a próxima
+// chamada na mesma pasta entra nela.
+//
+// Medido no spike de 2026-10-27 (Claude Code 2.1.295): o Stop dispara com o
+// session_id passado em --session-id e com last_assistant_message; texto de
+// várias linhas colado com paste-buffer -p chega como uma mensagem só.
+
+// Interativo guarda o estado das sessões interativas abertas.
+type Interativo struct {
+	// Pasta dos arquivos de eventos dos hooks (um por sessão do tmux).
+	Pasta string
+	// Terminal é o comando da janela sem o "tmux attach" (ex.: konsole -p … -e).
+	Terminal []string
+
+	tmux      func(ctx context.Context, args ...string) ([]byte, error)
+	abrir     func(args []string) (func() bool, error)
+	intervalo time.Duration
+
+	mu      sync.Mutex
+	janelas map[string]func() bool
+}
+
+// NovoInterativo usa o tmux e o terminal de verdade. Devolve nil quando não há
+// tmux ou terminal: aí o Claude Code roda no modo sem janela (D25).
+func NovoInterativo(pasta string, terminal []string, procurar func(string) (string, error)) *Interativo {
+	if len(terminal) == 0 {
+		return nil
+	}
+	if _, err := procurar("tmux"); err != nil {
+		return nil
+	}
+	return &Interativo{Pasta: pasta, Terminal: terminal, tmux: rodarTmux, abrir: abrirTerminal, intervalo: 300 * time.Millisecond}
+}
+
+func rodarTmux(ctx context.Context, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "tmux", args...)
+	var saida, erro bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &saida, &erro
+	if err := cmd.Run(); err != nil {
+		return saida.Bytes(), fmt.Errorf("tmux %s: %w: %s", args[0], err, strings.TrimSpace(erro.String()))
+	}
+	return saida.Bytes(), nil
+}
+
+// nomeDaSessaoTmux é estável por pasta e só tem caracteres que o tmux aceita.
+func nomeDaSessaoTmux(pasta string) string {
+	h := sha1.Sum([]byte(pasta))
+	return "james-cc-" + hex.EncodeToString(h[:])[:10]
+}
+
+func (in *Interativo) arquivoDeEventos(nome string) string {
+	caminho, err := filepath.Abs(filepath.Join(in.Pasta, nome+".jsonl"))
+	if err != nil {
+		return filepath.Join(in.Pasta, nome+".jsonl")
+	}
+	return caminho
+}
+
+// configuracaoDosHooks: Stop (fim de cada resposta, com last_assistant_message)
+// e UserPromptSubmit (começo, para saber que está ocupado) acrescentam o JSON
+// do evento ao arquivo da sessão. A variável vem do new-session.
+func configuracaoDosHooks() string {
+	comando := `cat >> "$JAMES_CC_EVENTOS"; echo >> "$JAMES_CC_EVENTOS"`
+	gancho := []map[string]any{{"hooks": []map[string]string{{"type": "command", "command": comando}}}}
+	b, _ := json.Marshal(map[string]any{"hooks": map[string]any{"Stop": gancho, "UserPromptSubmit": gancho}})
+	return string(b)
+}
+
+// argsDoInterativo é a linha do claude interativo: as mesmas regras do modo
+// sem janela (prompt, sem CLAUDE.md global, comandos), sem -p.
+func (c *ClaudeCode) argsDoInterativo(sessaoID string, retomar bool) []string {
+	args := []string{"--permission-mode", "acceptEdits", "--setting-sources", "project,local"}
+	if c.Prompt != "" {
+		args = append(args, "--append-system-prompt", c.Prompt)
+	}
+	if len(c.Permitidos) > 0 {
+		args = append(args, "--allowedTools", regrasDeBash(c.Permitidos))
+	}
+	if len(c.Negados) > 0 {
+		args = append(args, "--disallowedTools", regrasDeBash(c.Negados))
+	}
+	args = append(args, "--settings", configuracaoDosHooks())
+	if retomar {
+		return append(args, "--resume", sessaoID)
+	}
+	return append(args, "--session-id", sessaoID)
+}
+
+type eventoDeHook struct {
+	Nome     string `json:"hook_event_name"`
+	Mensagem string `json:"last_assistant_message"`
+}
+
+// lerEventosDesde lê os eventos a partir do byte desde e devolve até onde leu.
+func lerEventosDesde(caminho string, desde int64) ([]eventoDeHook, int64, error) {
+	arq, err := os.Open(caminho)
+	if os.IsNotExist(err) {
+		return nil, desde, nil
+	}
+	if err != nil {
+		return nil, desde, err
+	}
+	defer arq.Close()
+	if _, err := arq.Seek(desde, 0); err != nil {
+		return nil, desde, err
+	}
+	var eventos []eventoDeHook
+	leitor := bufio.NewReader(arq)
+	lido := desde
+	for {
+		linha, err := leitor.ReadBytes('\n')
+		if err != nil { // linha sem \n ainda está sendo escrita: lê na próxima
+			break
+		}
+		lido += int64(len(linha))
+		var e eventoDeHook
+		if json.Unmarshal(bytes.TrimSpace(linha), &e) == nil && e.Nome != "" {
+			eventos = append(eventos, e)
+		}
+	}
+	return eventos, lido, nil
+}
+
+// ocupado: o último evento de começo/fim é um começo sem fim.
+func ocupado(eventos []eventoDeHook) bool {
+	for i := len(eventos) - 1; i >= 0; i-- {
+		switch eventos[i].Nome {
+		case "UserPromptSubmit":
+			return true
+		case "Stop":
+			return false
+		}
+	}
+	return false
+}
+
+func telaPedeConfianca(tela string) bool {
+	return strings.Contains(tela, "trust this folder") || strings.Contains(tela, "one you trust")
+}
+
+// telaPronta: a linha de modo do acceptEdits só aparece com a caixa de texto.
+func telaPronta(tela string) bool {
+	return !telaPedeConfianca(tela) && strings.Contains(tela, "accept edits")
+}
+
+// conversaExiste diz se o Claude Code já gravou essa sessão (aí é --resume:
+// --session-id de novo dá "Session ID already in use").
+func conversaExiste(sessaoID string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil || sessaoID == "" {
+		return false
+	}
+	achados, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", sessaoID+".jsonl"))
+	return len(achados) > 0
+}
+
+// Perguntar sobe (ou reaproveita) a sessão da pasta, abre a janela, espera o
+// CLI ficar pronto e livre, cola a instrução e devolve a resposta final.
+func (in *Interativo) Perguntar(ctx context.Context, c *ClaudeCode, pasta, sessaoID, instrucao string) (string, error) {
+	nome := nomeDaSessaoTmux(pasta)
+	eventos := in.arquivoDeEventos(nome)
+	if err := os.MkdirAll(filepath.Dir(eventos), 0o700); err != nil {
+		return "", err
+	}
+
+	if _, err := in.tmux(ctx, "has-session", "-t", nome); err != nil {
+		id := sessaoID
+		if id == "" {
+			id = idDaSessao("sem-sessao", pasta)
+		}
+		comando := []string{"new-session", "-d", "-s", nome, "-x", "200", "-y", "50", "-c", pasta,
+			"-e", "JAMES_CC_EVENTOS=" + eventos, "--",
+			"env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_BASE_URL", "-u", "ANTHROPIC_AUTH_TOKEN", "claude"}
+		comando = append(comando, c.argsDoInterativo(id, conversaExiste(id))...)
+		if _, err := in.tmux(ctx, comando...); err != nil {
+			return "", fmt.Errorf("não consegui abrir o Claude Code: %w", err)
+		}
+	}
+	in.garantirJanela(nome)
+
+	// Pronto (passou da tela de confiança) e livre (o Arthur não está no meio
+	// de uma resposta).
+	for {
+		tela, _ := in.tmux(ctx, "capture-pane", "-p", "-t", nome)
+		todos, _, _ := lerEventosDesde(eventos, 0)
+		if telaPronta(string(tela)) && !ocupado(todos) {
+			break
+		}
+		if err := in.esperar(ctx); err != nil {
+			switch {
+			case telaPedeConfianca(string(tela)):
+				return "", errors.New("o Claude Code está pedindo confiança na pasta " + pasta + ": aceite na janela dele e peça de novo")
+			case ocupado(todos):
+				return "", errors.New("o Claude Code está ocupado na janela (alguém está usando); tente quando ele terminar")
+			}
+			return "", errors.New("o Claude Code não ficou pronto na janela; veja a janela e peça de novo")
+		}
+	}
+
+	_, desde, _ := lerEventosDesde(eventos, 0)
+	temporario, err := os.CreateTemp("", "james-cc-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(temporario.Name())
+	temporario.WriteString(instrucao)
+	temporario.Close()
+	if _, err := in.tmux(ctx, "load-buffer", "-b", "james", temporario.Name()); err != nil {
+		return "", err
+	}
+	if _, err := in.tmux(ctx, "paste-buffer", "-p", "-d", "-b", "james", "-t", nome); err != nil {
+		return "", err
+	}
+	time.Sleep(3 * in.intervalo)
+	if _, err := in.tmux(ctx, "send-keys", "-t", nome, "Enter"); err != nil {
+		return "", err
+	}
+
+	for {
+		novos, _, _ := lerEventosDesde(eventos, desde)
+		for _, e := range novos {
+			if e.Nome == "Stop" {
+				return e.Mensagem, nil
+			}
+		}
+		if err := in.esperar(ctx); err != nil {
+			return "", errors.New("o Claude Code não terminou a tempo; a janela continua aberta com o que ele fez")
+		}
+	}
+}
+
+func (in *Interativo) esperar(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(in.intervalo):
+		return nil
+	}
+}
+
+// garantirJanela abre o Konsole preso na sessão se não houver um aberto. Falha
+// em abrir não impede a chamada: o CLI roda no tmux do mesmo jeito.
+func (in *Interativo) garantirJanela(nome string) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.janelas == nil {
+		in.janelas = map[string]func() bool{}
+	}
+	if viva := in.janelas[nome]; viva != nil && viva() {
+		return
+	}
+	args := append(append([]string(nil), in.Terminal...), "tmux", "attach", "-t", nome)
+	if viva, err := in.abrir(args); err == nil {
+		in.janelas[nome] = viva
+	}
+}

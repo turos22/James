@@ -44,6 +44,11 @@ type ClaudeCode struct {
 	// fazendo (spec 2026-10-15, D25). Só o executor de verdade escreve nela.
 	AoVivo *JanelaAoVivo
 
+	// Interativo, quando não nil, roda o CLI de verdade numa janela e
+	// reaproveita a sessão aberta (spec 2026-10-15, D27). Tem precedência
+	// sobre o modo sem janela.
+	Interativo *Interativo
+
 	// mu protege sessoesIniciadas: sessões diferentes despacham em paralelo, e
 	// uma mesma sessão pode ter mais de uma chamada em voo.
 	mu               sync.Mutex
@@ -229,6 +234,13 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 	}
 	if len(c.Negados) > 0 {
 		linha = append(linha, "--disallowedTools", regrasDeBash(c.Negados))
+	}
+	if c.Interativo != nil {
+		resposta, err := c.Interativo.Perguntar(ctxClaude, c, pasta, sessaoID, instrucao)
+		if err != nil {
+			return "", err
+		}
+		return cortarResposta(resposta), nil
 	}
 	if c.AoVivo != nil {
 		if err := c.AoVivo.Comecar(pasta, instrucao, sessaoID); err != nil {

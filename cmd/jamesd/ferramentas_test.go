@@ -265,7 +265,15 @@ func TestConstruirClaudeCodeLevaAsListasDeComandos(t *testing.T) {
 }
 
 func TestConstruirClaudeCodeComJanelaAoVivo(t *testing.T) {
-	c := construirClaudeCode(&config.Config{ClaudeCodeJanelaAoVivo: true}, "")
+	// Sem tmux, cai no log formatado (com tmux e Konsole, ver
+	// TestConstruirClaudeCodeInterativo).
+	semTmux := func(nome string) (string, error) {
+		if nome == "tmux" {
+			return "", os.ErrNotExist
+		}
+		return "/usr/bin/" + nome, nil
+	}
+	c := construirClaudeCodeCom(&config.Config{ClaudeCodeJanelaAoVivo: true}, "", semTmux)
 	if c.AoVivo == nil || c.AoVivo.Caminho != ".executar/claude-code.log" {
 		t.Fatalf("AoVivo = %+v", c.AoVivo)
 	}
@@ -283,5 +291,26 @@ func TestTerminalAoVivoSoComKonsole(t *testing.T) {
 	}
 	if got := terminalAoVivo(func(string) (string, error) { return "", os.ErrNotExist }); got != nil {
 		t.Errorf("sem konsole deveria ser nil: %v", got)
+	}
+}
+
+// Spec 2026-10-15, D27: com tmux e Konsole, o Claude Code abre interativo.
+func TestConstruirClaudeCodeInterativo(t *testing.T) {
+	achaTudo := func(string) (string, error) { return "/usr/bin/x", nil }
+	c := construirClaudeCodeCom(&config.Config{ClaudeCodeJanelaAoVivo: true}, "", achaTudo)
+	if c.Interativo == nil || c.Interativo.Terminal[0] != "konsole" {
+		t.Fatalf("Interativo = %+v", c.Interativo)
+	}
+	semTmux := func(nome string) (string, error) {
+		if nome == "tmux" {
+			return "", os.ErrNotExist
+		}
+		return "/usr/bin/" + nome, nil
+	}
+	if c := construirClaudeCodeCom(&config.Config{ClaudeCodeJanelaAoVivo: true}, "", semTmux); c.Interativo != nil || c.AoVivo == nil {
+		t.Errorf("sem tmux: Interativo=%v AoVivo=%v (queria o modo sem janela com o log)", c.Interativo, c.AoVivo)
+	}
+	if c := construirClaudeCodeCom(&config.Config{ClaudeCodeJanelaAoVivo: false}, "", achaTudo); c.Interativo != nil || c.AoVivo != nil {
+		t.Error("desligado no config, mas ligou")
 	}
 }

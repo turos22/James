@@ -100,6 +100,12 @@ func construirBusca(cfg *config.Config) *ferramentas.Busca {
 // mandar o Claude Code editar o próprio código-fonte do James (decisão D6).
 // prompt é o de prompts/claude_code.md (lerPromptDoClaudeCode).
 func construirClaudeCode(cfg *config.Config, prompt string) *ferramentas.ClaudeCode {
+	return construirClaudeCodeCom(cfg, prompt, exec.LookPath)
+}
+
+// construirClaudeCodeCom recebe quem procura programas no PATH (os testes não
+// dependem do tmux e do Konsole da máquina).
+func construirClaudeCodeCom(cfg *config.Config, prompt string, procurar func(string) (string, error)) *ferramentas.ClaudeCode {
 	c := ferramentas.NovoClaudeCode()
 	c.Diretorio = cfg.ClaudeCodeDiretorio
 	c.Timeout = time.Duration(cfg.ClaudeCodeTimeoutSegundos) * time.Second
@@ -107,7 +113,15 @@ func construirClaudeCode(cfg *config.Config, prompt string) *ferramentas.ClaudeC
 	c.Permitidos = cfg.ClaudeCodeComandosPermitidos
 	c.Negados = cfg.ClaudeCodeComandosNegados
 	if cfg.ClaudeCodeJanelaAoVivo {
-		c.AoVivo = ferramentas.NovaJanelaAoVivo(".executar/claude-code.log", terminalAoVivo(exec.LookPath))
+		// O CLI de verdade numa janela (D27); sem tmux ou Konsole, o modo sem
+		// janela com o log formatado (D25).
+		if _, err := procurar("konsole"); err == nil {
+			c.Interativo = ferramentas.NovoInterativo(".executar/claude-code",
+				[]string{"konsole", "-p", "tabtitle=Claude Code (James)", "-e"}, procurar)
+		}
+		if c.Interativo == nil {
+			c.AoVivo = ferramentas.NovaJanelaAoVivo(".executar/claude-code.log", terminalAoVivo(procurar))
+		}
 	}
 	return c
 }
