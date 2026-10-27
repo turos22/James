@@ -185,3 +185,18 @@ Ao vivo, com o Arthur:
 | D28 | **Confiança na pasta:** na primeira vez numa pasta o CLI pergunta se o Arthur confia nela. O James **não** responde por ele: espera o Arthur responder na janela (até o timeout) e, se não vier, devolve "aceite a confiança da pasta na janela do Claude Code". |
 
 Medido no spike (2026-10-27, Claude Code 2.1.295): CLI interativo no `tmux`; instrução por `send-keys`/`paste-buffer`; `Stop` disparou em 8 s com `session_id` igual ao passado em `--session-id` e com `last_assistant_message`; segunda instrução na mesma sessão continuou a conversa; texto de três linhas colado chegou como uma mensagem só. Limite conhecido: se o Arthur e o James mandarem ao mesmo tempo, a ordem é a da fila do próprio CLI.
+
+### 10.4 Modo trabalho e modo consulta (2026-10-27)
+
+Pedido do Arthur: o Claude Code tem que carregar as skills instaladas na máquina ("como o que você está configurado"); e, **só** quando o pedido for criar ou melhorar código ou projeto, abrir com `--dangerously-skip-permissions`, trabalhar no `/modo-trabalho`, e o James avisar quando a spec e o plano estiverem prontos e esperar o Arthur ler, **sem ler os planos**. Para tirar dúvida ou achar problema em código: só as skills.
+
+Achados: o `/modo-trabalho` (skill do Arthur) depende de `brainstorming`, `writing-plans`, `test-driven-development` e `verification-before-completion`, do plugin `superpowers`, que **não estava instalado** no Fedora. Instalado em 2026-10-27 com o OK do Arthur (`superpowers@claude-plugins-official` 7.0.0, ~848 tokens fixos por sessão). Com `--dangerously-skip-permissions`, o CLI interativo mostra um aviso de responsabilidade ("Yes, I accept") na primeira vez.
+
+| # | Decisão |
+|---|---|
+| D29 | **Skills e configuração do Arthur nos dois modos:** sai o `--setting-sources project,local` (que tirava o `~/.claude/` do Arthur). O `CLAUDE.md` global volta a valer; o prompt do James para o Claude Code diz que o formato da resposta dele vale sobre o resto. |
+| D30 | **Parâmetro `modo`** no `perguntar_ao_claude_code`: `trabalho` (criar ou melhorar código ou projeto) ou `consulta` (dúvida, explicação, achar problema; o padrão). Quem escolhe é o James pelo pedido; o cartão diz qual. Uma sessão do `tmux` por pasta **e** modo (as opções de subida são diferentes). |
+| D31 | **Modo trabalho:** sobe com `--dangerously-skip-permissions` e a lista de negados (`--disallowedTools`, a conferir ao vivo se vale com as permissões puladas). A primeira mensagem da sessão começa com `/modo-trabalho`. O aviso de responsabilidade é aceito pelo Arthur na janela, nunca pelo James (como a confiança da pasta). Sem `tmux`/Konsole, o modo trabalho recusa (precisa da janela). |
+| D32 | **Por etapa:** o Claude Code termina a resposta com `[SPEC PRONTA: caminho]`, `[PLANO PRONTO: caminho]` ou `[ESPERANDO O ARTHUR]` quando para para o Arthur (regra no `prompts/claude_code.md`). O James diz o que é e onde está, **sem ler o arquivo**, e encerra o turno. |
+| D33 | **Aprovar dos dois jeitos:** na janela, ou falando ao James, que repassa as palavras do Arthur para a mesma sessão (mesma pasta, modo trabalho). |
+| D34 | **Modo consulta:** como hoje (`acceptEdits`, permitidos e negados), agora com as skills. |
