@@ -416,3 +416,50 @@ def test_click_com_a_varredura_quebrada_ainda_clica(mundo):
     r = mundo.executar_acao({"acao": "click", "x": 640, "y": 100})
 
     assert "cliquei" in r["saida"]
+
+
+def test_digitar_cola_com_shift_insert(mundo):
+    """Pedido do Arthur (2026-11-12): colar com Shift+Insert, não Ctrl+V."""
+    shift_insert = (0xFFE1, 0xFF63)
+
+    class AreaQueGuarda:
+        conteudo = "copiado"
+
+        def tipos(self):
+            return ["text/plain"]
+
+        def ler(self):
+            return self.conteudo
+
+        def gravar(self, texto):
+            self.conteudo = texto
+
+        def limpar(self):
+            self.conteudo = ""
+
+    area = AreaQueGuarda()
+    mundo._area = area
+    no_campo = []
+
+    class CampoQueSoAceitaColar:
+        def ler(self):
+            return "".join(no_campo)
+
+        def inserir(self, texto):
+            return False  # como a barra do Firefox: ignora a inserção direta
+
+    mundo._envolver_campo = lambda no: CampoQueSoAceitaColar()
+    portal_teclas = mundo._portal.teclas
+
+    def teclas(keysyms):
+        portal_teclas(keysyms)
+        if tuple(keysyms) == shift_insert:
+            no_campo.append(area.conteudo)
+
+    mundo._portal.teclas = teclas
+
+    r = mundo.executar_acao({"acao": "digitar", "texto": "ação"})
+
+    assert ("teclas", shift_insert) in mundo.eventos, mundo.eventos
+    assert "colei" in r.get("saida", ""), r
+    assert area.conteudo == "copiado"  # a área de transferência voltou

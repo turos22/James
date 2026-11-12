@@ -4,11 +4,11 @@ Ordem, medida no spike:
 1. AT-SPI `insert_text` no campo em foco: exato, 5 ms, não toca na área de
    transferência. Sempre RELÊ depois: a barra de endereço do Firefox devolve
    True e não muda nada.
-2. Colar: grava o texto na área de transferência, Ctrl+V pelo portal, e
+2. Colar: grava o texto na área de transferência, Shift+Insert pelo portal, e
    SEMPRE devolve o conteúdo anterior (finally).
 3. Keysym nunca: com o layout `us`, `ç` virou `<` e `ã` sumiu.
 
-Corrida do colar: depois do Ctrl+V o app busca o conteúdo de forma
+Corrida do colar: depois do Shift+Insert o app busca o conteúdo de forma
 assíncrona. Devolver o conteúdo antigo cedo demais faria o app colar o texto
 antigo do Arthur. Com campo legível, a restauração espera o texto aparecer;
 sem campo (app sem AT-SPI), espera um tempo fixo.
@@ -82,7 +82,7 @@ def _tem_formato_rico(tipos: list[str]) -> bool:
 
 def digitar(texto: str, campo, area, colar, esperar=_esperar, dormir=time.sleep) -> str:
     """Escreve `texto` no campo em foco. `campo` pode ser None (app sem
-    AT-SPI); `colar()` manda o Ctrl+V. Devolve a frase para o modelo."""
+    AT-SPI); `colar()` manda o Shift+Insert. Devolve a frase para o modelo."""
     if not texto:
         raise ErroDeTexto("texto vazio para digitar")
 
@@ -108,7 +108,7 @@ def digitar(texto: str, campo, area, colar, esperar=_esperar, dormir=time.sleep)
     try:
         area.gravar(texto)
         # O Klipper leva um instante para assumir a área de transferência; o
-        # Ctrl+V antes disso cola o conteúdo antigo (medido ao vivo).
+        # Shift+Insert antes disso cola o conteúdo antigo (medido ao vivo).
         if not esperar(lambda: area.ler() == texto, PRAZO_DA_AREA):
             raise ErroDeTexto("a área de transferência não aceitou o texto; não colei nada")
         colar()
