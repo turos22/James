@@ -40,6 +40,9 @@ type Interativo struct {
 
 	mu      sync.Mutex
 	janelas map[string]func() bool
+	// vagas: uma chamada por sessão do tmux de cada vez; duas coladas juntas
+	// trocariam as respostas (cada uma pegaria o primeiro Stop).
+	vagas map[string]*sync.Mutex
 }
 
 // NovoInterativo usa o tmux e o terminal de verdade. Devolve nil quando não há
@@ -54,8 +57,19 @@ func NovoInterativo(pasta string, terminal []string, procurar func(string) (stri
 	return &Interativo{Pasta: pasta, Terminal: terminal, tmux: rodarTmux, abrir: abrirTerminal, intervalo: 300 * time.Millisecond}
 }
 
+// socketDoTmux: o James usa um servidor do tmux só dele. Se usasse o padrão e
+// fosse quem o inicia, o servidor guardaria o ambiente do jamesd e toda sessão
+// do Arthur herdaria; e uma limpeza do James não esbarra nas sessões dele.
+const socketDoTmux = "james"
+
+func comandoTmux(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "tmux", append([]string{"-L", socketDoTmux}, args...)...)
+	cmd.Env = AmbienteSemSegredos(os.Environ())
+	return cmd
+}
+
 func rodarTmux(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "tmux", args...)
+	cmd := comandoTmux(ctx, args...)
 	var saida, erro bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &saida, &erro
 	if err := cmd.Run(); err != nil {
@@ -172,6 +186,13 @@ func telaPedeAceite(tela string) bool {
 	return strings.Contains(tela, "Bypass Permissions mode") && strings.Contains(tela, "I accept")
 }
 
+// trabalhando: a linha de modo só mostra "esc to interrupt" com uma resposta em
+// curso. O Stop não dispara quando o Arthur interrompe com Esc, então o hook
+// sozinho deixaria a sessão "ocupada" para sempre.
+func trabalhando(tela string) bool {
+	return strings.Contains(tela, "esc to interrupt")
+}
+
 // telaPronta: a linha de modo (acceptEdits ou bypass) só aparece com a caixa
 // de texto; as telas de confiança e de aviso não a têm (medido no spike).
 func telaPronta(tela string) bool {
@@ -193,6 +214,9 @@ func conversaExiste(sessaoID string) bool {
 // CLI ficar pronto e livre, cola a instrução e devolve a resposta final.
 func (in *Interativo) Perguntar(ctx context.Context, c *ClaudeCode, pasta, modo, sessaoID, instrucao string) (string, error) {
 	nome := nomeDaSessaoTmux(pasta, modo)
+	vaga := in.vaga(nome)
+	vaga.Lock()
+	defer vaga.Unlock()
 	eventos := in.arquivoDeEventos(nome)
 	if err := os.MkdirAll(filepath.Dir(eventos), 0o700); err != nil {
 		return "", err
@@ -200,8 +224,10 @@ func (in *Interativo) Perguntar(ctx context.Context, c *ClaudeCode, pasta, modo,
 
 	if _, err := in.tmux(ctx, "has-session", "-t", nome); err != nil {
 		id := sessaoID
-		if id == "" {
-			id = idDaSessao("sem-sessao", pasta)
+		// Sessão nova começa sem os eventos da anterior (e o arquivo não
+		// cresce para sempre).
+		if err := os.WriteFile(eventos, nil, 0o600); err != nil {
+			return "", err
 		}
 		comando := []string{"new-session", "-d", "-s", nome, "-x", "200", "-y", "50", "-c", pasta,
 			"-e", "JAMES_CC_EVENTOS=" + eventos, "--",
@@ -216,14 +242,26 @@ func (in *Interativo) Perguntar(ctx context.Context, c *ClaudeCode, pasta, modo,
 			instrucao = "/modo-trabalho " + instrucao
 		}
 	}
-	in.garantirJanela(nome)
+	in.garantirJanela(ctx, nome)
 
 	// Pronto (passou da tela de confiança) e livre (o Arthur não está no meio
-	// de uma resposta).
+	// de uma resposta). Os eventos são lidos aos poucos, a partir de onde parou.
+	var desde int64
+	ocupadoPeloHook := false
 	for {
-		tela, _ := in.tmux(ctx, "capture-pane", "-p", "-t", nome)
-		todos, _, _ := lerEventosDesde(eventos, 0)
-		if telaPronta(string(tela)) && !ocupado(todos) {
+		tela, errTela := in.tmux(ctx, "capture-pane", "-p", "-t", nome)
+		if errTela != nil {
+			if _, err := in.tmux(ctx, "has-session", "-t", nome); err != nil {
+				return "", errors.New("o Claude Code foi fechado na janela (talvez em 'No, exit'); peça de novo para eu abrir outro")
+			}
+		}
+		novos, lido, _ := lerEventosDesde(eventos, desde)
+		desde = lido
+		if len(novos) > 0 {
+			ocupadoPeloHook = ocupado(novos)
+		}
+		ocupadoDeVerdade := ocupadoPeloHook && trabalhando(string(tela))
+		if telaPronta(string(tela)) && !ocupadoDeVerdade {
 			break
 		}
 		if err := in.esperar(ctx); err != nil {
@@ -232,14 +270,13 @@ func (in *Interativo) Perguntar(ctx context.Context, c *ClaudeCode, pasta, modo,
 				return "", errors.New("o Claude Code está mostrando o aviso do modo sem permissões: aceite na janela dele (uma vez) e peça de novo")
 			case telaPedeConfianca(string(tela)):
 				return "", errors.New("o Claude Code está pedindo confiança na pasta " + pasta + ": aceite na janela dele e peça de novo")
-			case ocupado(todos):
+			case ocupadoDeVerdade:
 				return "", errors.New("o Claude Code está ocupado na janela (alguém está usando); tente quando ele terminar")
 			}
 			return "", errors.New("o Claude Code não ficou pronto na janela; veja a janela e peça de novo")
 		}
 	}
 
-	_, desde, _ := lerEventosDesde(eventos, 0)
 	temporario, err := os.CreateTemp("", "james-cc-*")
 	if err != nil {
 		return "", err
@@ -280,9 +317,23 @@ func (in *Interativo) esperar(ctx context.Context) error {
 	}
 }
 
+func (in *Interativo) vaga(nome string) *sync.Mutex {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.vagas == nil {
+		in.vagas = map[string]*sync.Mutex{}
+	}
+	if in.vagas[nome] == nil {
+		in.vagas[nome] = &sync.Mutex{}
+	}
+	return in.vagas[nome]
+}
+
 // garantirJanela abre o Konsole preso na sessão se não houver um aberto. Falha
-// em abrir não impede a chamada: o CLI roda no tmux do mesmo jeito.
-func (in *Interativo) garantirJanela(nome string) {
+// em abrir não impede a chamada: o CLI roda no tmux do mesmo jeito. O tmux diz
+// se já há terminal anexado: depois de o jamesd reiniciar, o mapa está vazio
+// mas o Konsole de antes continua lá.
+func (in *Interativo) garantirJanela(ctx context.Context, nome string) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	if in.janelas == nil {
@@ -291,7 +342,10 @@ func (in *Interativo) garantirJanela(nome string) {
 	if viva := in.janelas[nome]; viva != nil && viva() {
 		return
 	}
-	args := append(append([]string(nil), in.Terminal...), "tmux", "attach", "-t", nome)
+	if clientes, err := in.tmux(ctx, "list-clients", "-t", nome); err == nil && len(bytes.TrimSpace(clientes)) > 0 {
+		return
+	}
+	args := append(append([]string(nil), in.Terminal...), "tmux", "-L", socketDoTmux, "attach", "-t", nome)
 	if viva, err := in.abrir(args); err == nil {
 		in.janelas[nome] = viva
 	}

@@ -95,9 +95,7 @@ type resultadoClaudeCode struct {
 // enquanto o Claude Code trabalha. Devolve a saída inteira para o Executar
 // achar o resultado final.
 func (c *ClaudeCode) rodar(ctx context.Context, diretorio string, args []string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "claude", args...)
-	cmd.Dir = diretorio
-	cmd.Env = AmbienteSemAnthropic(os.Environ())
+	cmd := comandoClaude(ctx, diretorio, args)
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -267,6 +265,19 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 	}
 
 	sessaoID := idDaSessaoNoModo(SessaoDo(ctx), pasta, modo)
+	if c.Interativo != nil {
+		// O interativo sempre precisa de um id; sem sessão do James, um id
+		// por pasta e modo (os dois modos não podem dividir a conversa).
+		idInterativo := sessaoID
+		if idInterativo == "" {
+			idInterativo = idDaSessaoNoModo("sem-sessao", pasta, modo)
+		}
+		resposta, err := c.Interativo.Perguntar(ctxClaude, c, pasta, modo, idInterativo, instrucao)
+		if err != nil {
+			return "", err
+		}
+		return cortarResposta(resposta), nil
+	}
 	linha := MontarArgs(instrucao, sessaoID, c.jaIniciou(sessaoID))
 	if c.Prompt != "" {
 		linha = append(linha, "--append-system-prompt", c.Prompt)
@@ -276,13 +287,6 @@ func (c *ClaudeCode) Executar(ctx context.Context, args map[string]any) (string,
 	}
 	if len(c.Negados) > 0 {
 		linha = append(linha, "--disallowedTools", regrasDeBash(c.Negados))
-	}
-	if c.Interativo != nil {
-		resposta, err := c.Interativo.Perguntar(ctxClaude, c, pasta, modo, sessaoID, instrucao)
-		if err != nil {
-			return "", err
-		}
-		return cortarResposta(resposta), nil
 	}
 	if c.AoVivo != nil {
 		if err := c.AoVivo.Comecar(pasta, instrucao, sessaoID); err != nil {
@@ -364,6 +368,43 @@ func AmbienteSemAnthropic(ambiente []string) []string {
 		}
 	}
 	return limpo
+}
+
+// AmbienteSemSegredos tira, além das ANTHROPIC_* que sequestram a autenticação,
+// os segredos que o jamesd carrega do .env (security-review de 2026-12-27): o
+// Claude Code, no modo trabalho, roda sem pedir permissões e leria o ambiente.
+// Nomes do .env do James e qualquer variável com cara de segredo.
+func AmbienteSemSegredos(ambiente []string) []string {
+	limpo := make([]string, 0, len(ambiente))
+	for _, v := range AmbienteSemAnthropic(ambiente) {
+		nome, _, _ := strings.Cut(v, "=")
+		if !nomeDeSegredo(nome) {
+			limpo = append(limpo, v)
+		}
+	}
+	return limpo
+}
+
+var segredosDoJames = map[string]bool{"DATABASE_URL": true, "POSTGRES_PASSWORD": true}
+
+func nomeDeSegredo(nome string) bool {
+	if segredosDoJames[nome] {
+		return true
+	}
+	for _, sufixo := range []string{"_API_KEY", "_KEY", "_TOKEN", "_SECRET", "_PASSWORD"} {
+		if strings.HasSuffix(nome, sufixo) {
+			return true
+		}
+	}
+	return false
+}
+
+// comandoClaude monta o processo do claude na pasta, com o ambiente limpo.
+func comandoClaude(ctx context.Context, diretorio string, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "claude", args...)
+	cmd.Dir = diretorio
+	cmd.Env = AmbienteSemSegredos(os.Environ())
+	return cmd
 }
 
 // MontarArgs monta a linha de comando do Claude Code headless. sessaoID vazio

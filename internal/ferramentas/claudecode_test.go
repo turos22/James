@@ -373,3 +373,20 @@ func TestClaudeCodeSemSessaoNoContextoNaoQuebra(t *testing.T) {
 		}
 	}
 }
+
+func TestComandoDoClaudeSemSegredos(t *testing.T) {
+	t.Setenv("CLAUDE_API_KEY", "segredo-de-teste")
+	t.Setenv("DATABASE_URL", "postgres://u:p@h/db")
+	cmd := comandoClaude(context.Background(), "/tmp", []string{"-p", "x"})
+	if cmd.Dir != "/tmp" || cmd.Args[0] != "claude" {
+		t.Errorf("cmd = %v em %q", cmd.Args, cmd.Dir)
+	}
+	if cmd.Env == nil {
+		t.Fatal("Env nil herda o ambiente inteiro do jamesd")
+	}
+	for _, v := range cmd.Env {
+		if strings.HasPrefix(v, "CLAUDE_API_KEY=") || strings.HasPrefix(v, "DATABASE_URL=") {
+			t.Errorf("o modo sem janela ainda passa %q ao claude", v)
+		}
+	}
+}

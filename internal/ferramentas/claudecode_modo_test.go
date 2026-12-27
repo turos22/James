@@ -163,3 +163,28 @@ func TestAvisoDoModoSemPermissoesFicaComOArthur(t *testing.T) {
 		}
 	}
 }
+
+func TestSemSessaoTrabalhoEConsultaNaoDividemConversa(t *testing.T) {
+	f := &tmuxFalso{vivas: map[string]bool{}, tela: "❯ \n ⏵⏵ accept edits on", resposta: "ok"}
+	in, _ := interativoDeTeste(t, f)
+	c := &ClaudeCode{Diretorio: t.TempDir(), Interativo: in}
+	for _, modo := range []string{"trabalho", "consulta"} {
+		f.tela = map[string]string{"trabalho": "❯ \n ⏵⏵ bypass permissions on", "consulta": "❯ \n ⏵⏵ accept edits on"}[modo]
+		if _, err := c.Executar(context.Background(), map[string]any{"instrucao": "x", "modo": modo}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ids []string
+	for _, cmd := range f.comandos {
+		if cmd[0] == "new-session" {
+			i := slices.Index(cmd, "--session-id")
+			if i < 0 {
+				i = slices.Index(cmd, "--resume")
+			}
+			ids = append(ids, cmd[i+1])
+		}
+	}
+	if len(ids) != 2 || ids[0] == ids[1] || ids[0] == "" {
+		t.Errorf("ids = %q: sem sessão do James, os dois modos ainda precisam de conversas separadas", ids)
+	}
+}
