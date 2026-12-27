@@ -69,7 +69,7 @@ func TestSystemPromptProibeGuardarConteudoDeArquivoNaMemoria(t *testing.T) {
 		t.Fatal("a regra de memória sumiu")
 	}
 	regra := texto[i:]
-	if fim := strings.Index(regra, "\n9. "); fim > 0 {
+	if fim := strings.Index(regra, "\n11. "); fim > 0 {
 		regra = regra[:fim]
 	}
 	if !strings.Contains(regra, "arquivos") {
@@ -80,12 +80,62 @@ func TestSystemPromptProibeGuardarConteudoDeArquivoNaMemoria(t *testing.T) {
 func TestSystemPromptTemAsRegrasNumeradasEmSequencia(t *testing.T) {
 	texto := lerPrompt(t)
 
-	for n := 1; n <= 10; n++ {
+	for n := 1; n <= 12; n++ {
 		if !strings.Contains(texto, "\n"+strconv.Itoa(n)+". ") {
 			t.Errorf("falta a regra %d (renumeração errada?)", n)
 		}
 	}
-	if strings.Contains(texto, "\n11. ") {
-		t.Error("há uma regra 11 inesperada")
+	if strings.Contains(texto, "\n13. ") {
+		t.Error("há uma regra 13 inesperada")
+	}
+}
+
+// Spec 2026-10-15 memória e disco, D9, D10 e D21.
+func regraDoPrompt(t *testing.T, titulo string) string {
+	t.Helper()
+	texto := lerPrompt(t)
+	i := strings.Index(texto, titulo)
+	if i < 0 {
+		t.Fatalf("o prompt não tem a regra %q", titulo)
+	}
+	regra := texto[i:]
+	if fim := strings.Index(regra[1:], "\n1"); fim > 0 {
+		regra = regra[:fim+1]
+	}
+	if fim := strings.Index(regra, "\n\n"); fim > 0 {
+		regra = regra[:fim]
+	}
+	// Espaço achatado: a quebra de linha do prompt não muda o sentido.
+	return strings.Join(strings.Fields(regra), " ")
+}
+
+func TestSystemPromptMandaCorrigirAMemoria(t *testing.T) {
+	regra := regraDoPrompt(t, "GUARDE O QUE DURA")
+	for _, trecho := range []string{"substituir", "remover", "diga ao Arthur o que trocou"} {
+		if !strings.Contains(regra, trecho) {
+			t.Errorf("a regra de memória não diz %q:\n%s", trecho, regra)
+		}
+	}
+	if strings.Contains(strings.Join(strings.Fields(lerPrompt(t)), " "), "o Arthur corrige o arquivo depois") {
+		t.Error("o prompt ainda diz que o Arthur corrige a memória: agora quem corrige é o James")
+	}
+}
+
+func TestSystemPromptEnsinaAGuardarLugares(t *testing.T) {
+	regra := regraDoPrompt(t, "LUGARES")
+	for _, trecho := range []string{"lugares", "arquivos buscar", "NA MESMA resposta", "anotei onde fica", "nunca o conteúdo", "substitua"} {
+		if !strings.Contains(regra, trecho) {
+			t.Errorf("a regra de lugares não diz %q:\n%s", trecho, regra)
+		}
+	}
+}
+
+func TestSystemPromptDizQuandoChamarOClaudeCode(t *testing.T) {
+	regra := regraDoPrompt(t, "CLAUDE CODE")
+	for _, trecho := range []string{"perguntar_ao_claude_code", "programar", "pergunta difícil", "não vê esta conversa", "pasta", "alguns minutos",
+		"modo trabalho", "modo consulta", "[SPEC PRONTA:", "[PLANO PRONTO:", "NUNCA leia a spec nem o plano", "[ESPERANDO O ARTHUR]", "mesma pasta, modo trabalho"} {
+		if !strings.Contains(regra, trecho) {
+			t.Errorf("a regra do Claude Code não diz %q:\n%s", trecho, regra)
+		}
 	}
 }

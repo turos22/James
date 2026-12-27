@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -381,5 +382,124 @@ func TestCarregarTTSURLSoAceitaLoopback(t *testing.T) {
 		if _, err := Carregar(escreverToml(t, t.TempDir(), "[voz]\ntts_url = \""+url+"\"\n")); err != nil {
 			t.Errorf("tts_url %q deveria ser aceita: %v", url, err)
 		}
+	}
+}
+
+// Spec 2026-10-15 memória e disco, D14: "me mostra a chave do Claude" estourou
+// 5 passos procurando o .env; 8 dá folga para procurar e ainda agir.
+func TestMaxIteracoesPadraoEDoRepositorioSaoOito(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "chave-de-teste")
+	t.Setenv("CLAUDE_API_KEY", "sk-ant-teste")
+	t.Setenv("DATABASE_URL", "postgres://x:y@localhost:5433/james")
+
+	cfg, err := Carregar(escreverToml(t, t.TempDir(), ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MaxIteracoes != 8 {
+		t.Errorf("default = %d, queria 8", cfg.MaxIteracoes)
+	}
+
+	cfg, err = Carregar("../../config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MaxIteracoes != 8 {
+		t.Errorf("config.toml do repositório = %d, queria 8", cfg.MaxIteracoes)
+	}
+}
+
+// Spec 2026-10-15, D17: o caminho do Claude Code aceita ~, no toml e na env.
+func TestDiretorioDoClaudeCodeExpandeTil(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "chave-de-teste")
+	t.Setenv("CLAUDE_API_KEY", "sk-ant-teste")
+	t.Setenv("DATABASE_URL", "postgres://x:y@localhost:5433/james")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	casos := []struct{ toml, env, quer string }{
+		{toml: "~/x", quer: filepath.Join(home, "x")},
+		{toml: "~", quer: home},
+		{toml: "/abs/y", quer: "/abs/y"},
+		{toml: "", quer: ""},
+		{toml: "/abs/y", env: "~/z", quer: filepath.Join(home, "z")},
+		{toml: "~usuario/x", quer: "~usuario/x"}, // ~usuario não é expandido
+	}
+	for _, c := range casos {
+		t.Setenv("JAMES_CLAUDE_CODE_DIRETORIO", c.env)
+		conteudo := "[ferramentas.claude_code]\ndiretorio = \"" + c.toml + "\"\n"
+		cfg, err := Carregar(escreverToml(t, t.TempDir(), conteudo))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.ClaudeCodeDiretorio != c.quer {
+			t.Errorf("toml=%q env=%q → %q, queria %q", c.toml, c.env, cfg.ClaudeCodeDiretorio, c.quer)
+		}
+	}
+}
+
+func TestConfigDoRepositorioApontaOClaudeCodeParaOFedora(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "chave-de-teste")
+	t.Setenv("CLAUDE_API_KEY", "sk-ant-teste")
+	t.Setenv("DATABASE_URL", "postgres://x:y@localhost:5433/james")
+	t.Setenv("JAMES_CLAUDE_CODE_DIRETORIO", "")
+	home, _ := os.UserHomeDir()
+
+	cfg, err := Carregar("../../config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if quer := filepath.Join(home, "SI", "Projetos", "james-workspace"); cfg.ClaudeCodeDiretorio != quer {
+		t.Errorf("diretorio = %q, queria %q", cfg.ClaudeCodeDiretorio, quer)
+	}
+}
+
+// Spec 2026-10-15, D24 (medido em 2026-10-26): sem lista, o Claude Code não
+// roda node; sem lista de negados, roda rm.
+func TestComandosDoClaudeCode(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "chave-de-teste")
+	t.Setenv("CLAUDE_API_KEY", "sk-ant-teste")
+	t.Setenv("DATABASE_URL", "postgres://x:y@localhost:5433/james")
+
+	cfg, err := Carregar(escreverToml(t, t.TempDir(), ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"go", "npm", "node", "pytest", "git status"} {
+		if !slices.Contains(cfg.ClaudeCodeComandosPermitidos, c) {
+			t.Errorf("default dos permitidos sem %q: %v", c, cfg.ClaudeCodeComandosPermitidos)
+		}
+	}
+	for _, c := range []string{"rm", "git push", "curl", "sudo"} {
+		if !slices.Contains(cfg.ClaudeCodeComandosNegados, c) {
+			t.Errorf("default dos negados sem %q: %v", c, cfg.ClaudeCodeComandosNegados)
+		}
+	}
+
+	conteudo := "[ferramentas.claude_code]\ncomandos_permitidos = [\"go\"]\ncomandos_negados = []\n"
+	cfg, err = Carregar(escreverToml(t, t.TempDir(), conteudo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.ClaudeCodeComandosPermitidos, []string{"go"}) || len(cfg.ClaudeCodeComandosNegados) != 0 {
+		t.Errorf("toml não respeitado: %v / %v", cfg.ClaudeCodeComandosPermitidos, cfg.ClaudeCodeComandosNegados)
+	}
+}
+
+// Spec 2026-10-15, D25.
+func TestJanelaAoVivoDoClaudeCode(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "chave-de-teste")
+	t.Setenv("CLAUDE_API_KEY", "sk-ant-teste")
+	t.Setenv("DATABASE_URL", "postgres://x:y@localhost:5433/james")
+
+	cfg, err := Carregar(escreverToml(t, t.TempDir(), ""))
+	if err != nil || !cfg.ClaudeCodeJanelaAoVivo {
+		t.Errorf("padrão deveria ser ligado: %v %v", cfg.ClaudeCodeJanelaAoVivo, err)
+	}
+	cfg, err = Carregar(escreverToml(t, t.TempDir(), "[ferramentas.claude_code]\njanela_ao_vivo = false\n"))
+	if err != nil || cfg.ClaudeCodeJanelaAoVivo {
+		t.Errorf("false no toml deveria desligar: %v %v", cfg.ClaudeCodeJanelaAoVivo, err)
 	}
 }

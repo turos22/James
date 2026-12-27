@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strings"
 )
 
 // Arquivos é a ferramenta de OLHAR o disco (spec 2026-10-14 arquivos, D1 a D9):
@@ -74,6 +75,11 @@ func (a *Arquivos) DescricaoDaConfirmacao(args map[string]any) string {
 	return "mostrar os valores secretos de " + caminho + " ao modelo (vão para a Anthropic e ficam no histórico desta conversa)"
 }
 
+// LembreteDeLugares vai no fim de toda busca que achou algo (spec 2026-10-15,
+// D26): no aceite, o modelo achou o .env em duas buscas e ignorou a regra do
+// prompt que manda guardar o caminho.
+const LembreteDeLugares = "[caminho achado por busca: se ainda não está na nota lugares, a regra LUGARES manda guardá-lo]"
+
 func caminhoDoPedido(args map[string]any) (string, error) {
 	bruto, _ := args["caminho"].(string)
 	return ResolverCaminho(bruto)
@@ -137,7 +143,11 @@ func (a *Arquivos) Executar(_ context.Context, args map[string]any) (string, err
 	case "buscar":
 		nome, _ := args["nome"].(string)
 		conteudo, _ := args["conteudo"].(string)
-		return buscarArquivos(caminho, opcoesBusca{Nome: nome, Conteudo: conteudo, IncluirOcultos: ocultos})
+		saida, err := buscarArquivos(caminho, opcoesBusca{Nome: nome, Conteudo: conteudo, IncluirOcultos: ocultos})
+		if err != nil || strings.HasPrefix(saida, "nenhum resultado") {
+			return saida, err
+		}
+		return saida + "\n" + LembreteDeLugares, nil
 	case "ler":
 		r, err := lerArquivo(caminho, de, linhas, false)
 		return r.Texto, err

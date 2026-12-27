@@ -76,9 +76,15 @@ func (s *Servidor) ws(w http.ResponseWriter, r *http.Request) {
 	// sequencial abaixo — que continua de propósito rodando uma mensagem de
 	// cada vez, sem paralelismo, pra não introduzir corrida em historico/
 	// sessaoID.
-	mensagens := make(chan Envelope)
+	//
+	// E a leitura NUNCA pode bloquear (aceite de 2026-10-26): repassar por canal
+	// sem buffer travava a leitora quando chegava "nova_sessao" ou outra
+	// "mensagem" com um turno parado esperando aprovação, e o "aprovar" seguinte
+	// nunca era lido. A fila entre as duas não tem limite.
+	lidas := make(chan Envelope)
+	mensagens := filaSemLimite(lidas)
 	go func() {
-		defer close(mensagens)
+		defer close(lidas)
 		for {
 			var envelope Envelope
 			if err := conn.ReadJSON(&envelope); err != nil {
@@ -89,12 +95,8 @@ func (s *Servidor) ws(w http.ResponseWriter, r *http.Request) {
 				s.AprovacoesPendentes.resolver(envelope.ID, true)
 			case "negar":
 				s.AprovacoesPendentes.resolver(envelope.ID, false)
-			case "mensagem":
-				mensagens <- envelope
-			case "retomar":
-				mensagens <- envelope
-			case "nova_sessao":
-				mensagens <- envelope
+			case "mensagem", "retomar", "nova_sessao":
+				lidas <- envelope
 			}
 		}
 	}()
@@ -647,4 +649,36 @@ func aplicarRetomada(sessao uuid.UUID, linhas []postgres.Mensagem, sessaoID *uui
 	*sessaoID = sessao
 	*historico = reconstruido
 	return nil
+}
+
+// filaSemLimite repassa o que chega em entrada para a saída, na ordem, sem
+// nunca deixar quem escreve em entrada esperar por quem lê a saída: guarda o
+// excesso numa fatia. Quando entrada fecha (a conexão caiu), o que estava na
+// fila é descartado e a saída fecha: não há para quem responder.
+func filaSemLimite(entrada <-chan Envelope) <-chan Envelope {
+	saida := make(chan Envelope)
+	go func() {
+		defer close(saida)
+		var fila []Envelope
+		for {
+			if len(fila) == 0 {
+				e, ok := <-entrada
+				if !ok {
+					return
+				}
+				fila = append(fila, e)
+				continue
+			}
+			select {
+			case e, ok := <-entrada:
+				if !ok {
+					return
+				}
+				fila = append(fila, e)
+			case saida <- fila[0]:
+				fila = fila[1:]
+			}
+		}
+	}()
+	return saida
 }

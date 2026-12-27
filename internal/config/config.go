@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -46,6 +47,13 @@ type Config struct {
 	// impedir o serviço de subir.
 	ClaudeCodeDiretorio       string
 	ClaudeCodeTimeoutSegundos int
+	// Comandos que o Claude Code pode e não pode rodar (spec 2026-10-15, D24).
+	// Ausente no toml = o padrão; lista vazia = nenhum.
+	ClaudeCodeComandosPermitidos []string
+	ClaudeCodeComandosNegados    []string
+	// ClaudeCodeJanelaAoVivo abre uma janela mostrando o que o Claude Code
+	// faz (spec 2026-10-15, D25). Padrão: ligada.
+	ClaudeCodeJanelaAoVivo bool
 
 	BuscaTimeoutSegundos int
 	BuscaMaxResultados   int
@@ -86,8 +94,11 @@ type arquivoToml struct {
 			MaxBytesSaida   int `toml:"max_bytes_saida"`
 		} `toml:"terminal"`
 		ClaudeCode struct {
-			Diretorio       string `toml:"diretorio"`
-			TimeoutSegundos int    `toml:"timeout_segundos"`
+			Diretorio          string   `toml:"diretorio"`
+			TimeoutSegundos    int      `toml:"timeout_segundos"`
+			ComandosPermitidos []string `toml:"comandos_permitidos"`
+			ComandosNegados    []string `toml:"comandos_negados"`
+			JanelaAoVivo       *bool    `toml:"janela_ao_vivo"`
 		} `toml:"claude_code"`
 		Busca struct {
 			TimeoutSegundos int `toml:"timeout_segundos"`
@@ -156,7 +167,7 @@ func Carregar(caminhoToml string) (*Config, error) {
 
 		Provedor:        valorOuDefault(arq.Agente.Provedor, provedorPadrao),
 		Modelo:          arq.Agente.Modelo, // o padrão depende do provedor, abaixo
-		MaxIteracoes:    intOuDefault(arq.Agente.MaxIteracoes, 5),
+		MaxIteracoes:    intOuDefault(arq.Agente.MaxIteracoes, 8),
 		TimeoutSegundos: intOuDefault(arq.Agente.TimeoutSegundos, 30),
 
 		OrcamentoTokens:  intOuDefault(arq.Memoria.OrcamentoTokens, 8000),
@@ -172,6 +183,10 @@ func Carregar(caminhoToml string) (*Config, error) {
 		ClaudeCodeDiretorio:       arq.Ferramentas.ClaudeCode.Diretorio,
 		ClaudeCodeTimeoutSegundos: intOuDefault(arq.Ferramentas.ClaudeCode.TimeoutSegundos, 600),
 
+		ClaudeCodeComandosPermitidos: listaOuDefault(arq.Ferramentas.ClaudeCode.ComandosPermitidos, comandosPermitidosPadrao),
+		ClaudeCodeComandosNegados:    listaOuDefault(arq.Ferramentas.ClaudeCode.ComandosNegados, comandosNegadosPadrao),
+		ClaudeCodeJanelaAoVivo:       arq.Ferramentas.ClaudeCode.JanelaAoVivo == nil || *arq.Ferramentas.ClaudeCode.JanelaAoVivo,
+
 		BuscaTimeoutSegundos: intOuDefault(arq.Ferramentas.Busca.TimeoutSegundos, 20),
 		BuscaMaxResultados:   intOuDefault(arq.Ferramentas.Busca.MaxResultados, 5),
 
@@ -185,6 +200,7 @@ func Carregar(caminhoToml string) (*Config, error) {
 	if d := os.Getenv("JAMES_CLAUDE_CODE_DIRETORIO"); d != "" {
 		cfg.ClaudeCodeDiretorio = d
 	}
+	cfg.ClaudeCodeDiretorio = expandirTil(cfg.ClaudeCodeDiretorio)
 
 	// O modelo padrão acompanha o provedor: um único default global daria
 	// "gemini-2.5-flash" mandado pra API da Anthropic.
@@ -224,6 +240,34 @@ func Carregar(caminhoToml string) (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// Medido em 2026-10-26: sem lista, o Claude Code recusa node; e o modo
+// acceptEdits já roda rm dentro da pasta, então os negados são necessários.
+var (
+	comandosPermitidosPadrao = []string{"go", "npm", "npx", "node", "pytest", "python", "python3", "cargo", "make", "git status", "git diff", "git log"}
+	comandosNegadosPadrao    = []string{"rm", "rmdir", "git push", "git reset", "git clean", "curl", "wget", "sudo"}
+)
+
+// listaOuDefault: nil (chave ausente no toml) é o padrão; lista vazia vale.
+func listaOuDefault(v, def []string) []string {
+	if v == nil {
+		return append([]string(nil), def...)
+	}
+	return v
+}
+
+// expandirTil troca "~" e "~/..." pela home. "~usuario" fica como está: o
+// jamesd só conhece a própria home.
+func expandirTil(caminho string) string {
+	if caminho != "~" && !strings.HasPrefix(caminho, "~/") {
+		return caminho
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return caminho
+	}
+	return filepath.Join(home, strings.TrimPrefix(caminho, "~"))
 }
 
 func valorOuDefault(v, def string) string {

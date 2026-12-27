@@ -272,7 +272,9 @@ class TelaLinux:
             raise ErroDeTexto("parâmetro texto ausente ou vazio para a ação digitar")
         ativa = self._kwin.ativa()
         campo = self._laco.executar(lambda: self._campo_da_janela(ativa)) if ativa else None
-        saida = digitar(texto, campo, self._area, lambda: self._portal.teclas(para_keysyms("ctrl+v")))
+        # Shift+Insert e não Ctrl+V (pedido do Arthur, 2026-11-12): cola também
+        # no terminal (Konsole), onde Ctrl+V não cola.
+        saida = digitar(texto, campo, self._area, lambda: self._portal.teclas(para_keysyms("shift+insert")))
         return {"saida": saida}
 
     def _campo_da_janela(self, janela):

@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"os/exec"
+	"strings"
 	"time"
 
 	"james/internal/agente"
@@ -95,11 +98,54 @@ func construirBusca(cfg *config.Config) *ferramentas.Busca {
 // construirClaudeCode aplica diretório e timeout vindos do config.toml.
 // Diretorio nunca é herdado do cwd do jamesd — sem isso, o James poderia
 // mandar o Claude Code editar o próprio código-fonte do James (decisão D6).
-func construirClaudeCode(cfg *config.Config) *ferramentas.ClaudeCode {
+// prompt é o de prompts/claude_code.md (lerPromptDoClaudeCode).
+func construirClaudeCode(cfg *config.Config, prompt string) *ferramentas.ClaudeCode {
+	return construirClaudeCodeCom(cfg, prompt, exec.LookPath)
+}
+
+// construirClaudeCodeCom recebe quem procura programas no PATH (os testes não
+// dependem do tmux e do Konsole da máquina).
+func construirClaudeCodeCom(cfg *config.Config, prompt string, procurar func(string) (string, error)) *ferramentas.ClaudeCode {
 	c := ferramentas.NovoClaudeCode()
 	c.Diretorio = cfg.ClaudeCodeDiretorio
 	c.Timeout = time.Duration(cfg.ClaudeCodeTimeoutSegundos) * time.Second
+	c.Prompt = prompt
+	c.Permitidos = cfg.ClaudeCodeComandosPermitidos
+	c.Negados = cfg.ClaudeCodeComandosNegados
+	if cfg.ClaudeCodeJanelaAoVivo {
+		// O CLI de verdade numa janela (D27); sem tmux ou Konsole, o modo sem
+		// janela com o log formatado (D25).
+		if _, err := procurar("konsole"); err == nil {
+			c.Interativo = ferramentas.NovoInterativo(".executar/claude-code",
+				[]string{"konsole", "-p", "tabtitle=Claude Code (James)", "-e"}, procurar)
+		}
+		if c.Interativo == nil {
+			c.AoVivo = ferramentas.NovaJanelaAoVivo(".executar/claude-code.log", terminalAoVivo(procurar))
+		}
+	}
 	return c
+}
+
+// terminalAoVivo é a janela que acompanha o log do Claude Code: o Konsole, se
+// existir (o Arthur usa KDE). Sem ele, nil: fica só o log. -n 60 mostra o fim
+// do que já aconteceu ao abrir; -F segue o arquivo mesmo se ele for recriado.
+func terminalAoVivo(procurar func(string) (string, error)) []string {
+	if _, err := procurar("konsole"); err != nil {
+		return nil
+	}
+	return []string{"konsole", "-p", "tabtitle=Claude Code (James)", "-e", "tail", "-n", "60", "-F"}
+}
+
+// lerPromptDoClaudeCode lê o prompt próprio do Claude Code (spec 2026-10-15,
+// D19). Sem o arquivo, o jamesd sobe mesmo assim, com aviso: a ferramenta
+// funciona, só responde no formato padrão do Claude Code.
+func lerPromptDoClaudeCode(caminho string) string {
+	bruto, err := os.ReadFile(caminho)
+	if err != nil {
+		slog.Warn("prompt do Claude Code não lido; a ferramenta roda sem ele", "arquivo", caminho, "erro", err)
+		return ""
+	}
+	return strings.TrimSpace(string(bruto))
 }
 
 // construirProvedor escolhe quem responde pelo [agente] provedor do

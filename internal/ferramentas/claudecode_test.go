@@ -214,7 +214,7 @@ func TestMontarArgsPrimeiraChamadaUsaSessionID(t *testing.T) {
 	got := MontarArgs("refatora o main.go", "11111111-2222-3333-4444-555555555555", false)
 	querido := []string{
 		"-p", "refatora o main.go",
-		"--output-format", "json",
+		"--output-format", "stream-json", "--verbose",
 		"--permission-mode", "acceptEdits",
 		"--session-id", "11111111-2222-3333-4444-555555555555",
 	}
@@ -227,7 +227,7 @@ func TestMontarArgsRetomadaUsaResume(t *testing.T) {
 	got := MontarArgs("agora ajusta o teste", "11111111-2222-3333-4444-555555555555", true)
 	querido := []string{
 		"-p", "agora ajusta o teste",
-		"--output-format", "json",
+		"--output-format", "stream-json", "--verbose",
 		"--permission-mode", "acceptEdits",
 		"--resume", "11111111-2222-3333-4444-555555555555",
 	}
@@ -268,8 +268,9 @@ func TestClaudeCodePrimeiraChamadaCriaSessao(t *testing.T) {
 	if !slices.Contains(argsRecebidos, "--session-id") {
 		t.Errorf("primeira chamada deveria usar --session-id: %v", argsRecebidos)
 	}
-	if !slices.Contains(argsRecebidos, "11111111-2222-3333-4444-555555555555") {
-		t.Errorf("o id da sessão do James deveria ir como id da sessão do Claude Code: %v", argsRecebidos)
+	// Desde a spec 2026-10-15 (D18), o id é derivado de (sessão do James, pasta).
+	if !slices.Contains(argsRecebidos, idDaSessao("11111111-2222-3333-4444-555555555555", "C:\\x")) {
+		t.Errorf("o id da sessão do Claude Code deveria vir da sessão do James e da pasta: %v", argsRecebidos)
 	}
 }
 
@@ -369,6 +370,23 @@ func TestClaudeCodeSemSessaoNoContextoNaoQuebra(t *testing.T) {
 	for _, arg := range argsRecebidos {
 		if arg == "--session-id" || arg == "--resume" {
 			t.Errorf("sem sessão no ctx, não deveria haver %q: %v", arg, argsRecebidos)
+		}
+	}
+}
+
+func TestComandoDoClaudeSemSegredos(t *testing.T) {
+	t.Setenv("CLAUDE_API_KEY", "segredo-de-teste")
+	t.Setenv("DATABASE_URL", "postgres://u:p@h/db")
+	cmd := comandoClaude(context.Background(), "/tmp", []string{"-p", "x"})
+	if cmd.Dir != "/tmp" || cmd.Args[0] != "claude" {
+		t.Errorf("cmd = %v em %q", cmd.Args, cmd.Dir)
+	}
+	if cmd.Env == nil {
+		t.Fatal("Env nil herda o ambiente inteiro do jamesd")
+	}
+	for _, v := range cmd.Env {
+		if strings.HasPrefix(v, "CLAUDE_API_KEY=") || strings.HasPrefix(v, "DATABASE_URL=") {
+			t.Errorf("o modo sem janela ainda passa %q ao claude", v)
 		}
 	}
 }
